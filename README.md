@@ -3,9 +3,12 @@
 An Android app (built for a Pixel 8) for reading chess books in PDF form. Double-tap a
 diagram and it opens on an analysis board below the page. The text stays readable above it.
 
+**New here? The [setup guide](SETUP.md) explains how to install and use the app step by step,
+no technical knowledge needed.**
+
 ## Features
 - **Library** of your PDFs, each remembering where you were: page, scroll position and zoom.
-  The last book reopens where you left off when you start the app.
+  The app starts on the library; tap a book to carry on where you left off.
 - **Open PDFs** with the *Open PDF* button, or *Open with → Chess Books* / *Share* from Files,
   Drive, Downloads etc. Books are copied into the app's storage.
 - **Diagram reading.** [pdf2fen](../pdf2fen) runs in the background on Pyodide. It starts with
