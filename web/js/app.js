@@ -154,6 +154,7 @@ async function showLibrary() {
       e.stopPropagation();
       if (await dialog(`Remove “${b.name}” from the library? Your place, its diagram scan and your corrections go with it. (The PDF file on your phone isn't touched.)`, { ok: 'Remove' })) {
         scanner.forget(b.id);
+        reportScan();   // nothing left to read: let Android drop the notification
         await store.deleteBook(b.id);
         showLibrary();
       }
