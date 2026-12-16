@@ -171,7 +171,8 @@ function updateLibraryRow(id) {
   if (!el) return;
   const st = scanner.status(id);
   if (st.state === 'reading') {
-    el.textContent = st.loading || !st.total ? 'Reading diagrams: starting…'
+    el.textContent = st.waiting ? 'Diagrams: waiting for the other book to pause…'
+      : st.loading || !st.total ? 'Reading diagrams: starting…'
       : `Reading diagrams: ${Math.floor(100 * st.scanned / st.total)}% · ${st.found} found`;
   } else if (st.state === 'queued') el.textContent = 'Diagrams: waiting to be read';
   else if (st.state === 'error') el.textContent = 'Diagram reading failed';
@@ -579,7 +580,8 @@ function onDoubleTap(x, y) {
   scanner.prefer(book.meta.id, pt.page);
   scanner.focus(book.meta.id, pt.page, true);
   const st = scanner.status(book.meta.id);
-  toast(st.loading || st.state !== 'reading' ? 'Starting the diagram reader, then reading this page…' : 'Reading the diagrams on this page…',
+  toast(st.waiting ? 'Waiting for the other book to pause its diagram reading, then reading this page…'
+    : st.loading || st.state !== 'reading' ? 'Starting the diagram reader, then reading this page…' : 'Reading the diagrams on this page…',
     { label: 'Set up board', run: () => { pendingTap = null; openBoard('4k3/8/8/8/8/8/8/4K3 w - - 0 1', { label: `p. ${pt.page}`, edit: true }); } }, 60000);
 }
 
@@ -621,7 +623,8 @@ $('scanChip').onclick = () => {
   if (book.scanError) return toast('Diagram reading failed: ' + book.scanError, null, 6000);
   if (book.final) return toast(`${book.diagrams.length} diagrams found. Double-tap one to open it on the board.`);
   const p = book.progress;
-  toast(p?.loading || !p?.total ? 'Starting the diagram reader…'
+  toast(p?.waiting ? 'Waiting for the other book to pause its diagram reading. This one starts right after.'
+    : p?.loading || !p?.total ? 'Starting the diagram reader…'
     : `Reading diagrams: page ${p.scanned} of ${p.total}, ${p.found} found so far. Pages near where you are go first. `
       + "Don't close the app from your recent apps until it reaches 100%.", null, 7000);
 };

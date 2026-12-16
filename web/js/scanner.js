@@ -41,6 +41,9 @@ export class Scanner {
     if (!this.queue.includes(id)) return;
     this.queue = [id, ...this.queue.filter((x) => x !== id)];
     if (this.current) this.queue.splice(1, 0, this.current);   // put back the one it interrupts
+    // the worker finishes the step it is on for that book first (a full recognition
+    // pass can take a minute or more), so this one shows as waiting until then
+    this.interrupted = !!this.current;
     this.current = null;
     this.next(page);
   }
@@ -78,13 +81,15 @@ export class Scanner {
     if (this.current || !this.queue.length) return;
     const id = this.queue.shift();
     this.current = id;
+    const waiting = !!this.interrupted;
+    this.interrupted = false;
+    this.progress.set(id, { loading: true, waiting, scanned: 0, total: 0, found: 0 });
     const [blob, meta, scan] = await Promise.all([store.get('files', id), store.get('books', id), store.get('scans', id)]);
     if (this.current !== id) return;            // changed while loading
     if (!blob || scan?.final) { this.current = null; return this.next(); }   // deleted, or already read
     this.ensureWorker();
     const buf = await blob.arrayBuffer();
     if (this.current !== id) return;
-    this.progress.set(id, { loading: true, scanned: 0, total: 0, found: 0 });
     this.on.onProgress?.(id, this.progress.get(id));
     // readPages/boards: how far an earlier session got, so reading carries on instead of starting over
     const resume = scan?.boards && scan.readPages ? { scannedPages: scan.readPages, boards: scan.boards } : null;
