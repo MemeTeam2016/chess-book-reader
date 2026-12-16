@@ -81,11 +81,45 @@ def open_book(path):
     return json.dumps(_sizes)
 
 
+def _geom(b):
+    return [b.page, b.index, b.x, b.y, b.s, b.sy, b.score, b.to_move]
+
+
 def scan(pages_json):
+    """Find the boards on some pages. Returns where they are, so the app can
+    save its progress and skip this search after a restart."""
     pages = json.loads(pages_json)          # 0-based
     found = P.scan_pages(_path, pages, DPI, int(0.9 * DPI))
     _boards.extend(found)
-    return len(found)
+    return json.dumps([_geom(b) for b in found])
+
+
+def restore(geom_json):
+    """Rebuild boards found in an earlier session from their saved positions:
+    the page is rendered again exactly as scan_pages did, but the slow board
+    search is skipped. Returns how many boards came back."""
+    doc = P.fitz.open(_path)
+    scale = DPI / 72.0
+    by_page = {}
+    for g in json.loads(geom_json):
+        by_page.setdefault(g[0], []).append(g)
+    n = 0
+    for pno, gs in sorted(by_page.items()):
+        if not 1 <= pno <= len(doc):
+            continue
+        pix = doc[pno - 1].get_pixmap(dpi=DPI, colorspace=P.fitz.csGRAY, alpha=False)
+        gray = P.np.frombuffer(pix.samples, P.np.uint8).reshape(pix.h, pix.stride)[:, :pix.w]
+        for page, index, x, y, w, sy, score, to_move in gs:
+            h = sy or w
+            S = int(round(max(w, h)))
+            M = P.np.float32([[w / S, 0, x], [0, h / S, y]])
+            crop = P.cv2.warpAffine(gray, M, (S, S), flags=P.cv2.INTER_AREA | P.cv2.WARP_INVERSE_MAP,
+                                    borderValue=255)
+            b = P.Board(page, index, x, y, w, score, scale, crop, sy=sy)
+            b.to_move = to_move
+            _boards.append(b)
+            n += 1
+    return n
 
 
 def results():

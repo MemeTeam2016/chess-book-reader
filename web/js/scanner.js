@@ -78,7 +78,9 @@ export class Scanner {
     if (this.current !== id) return;
     this.progress.set(id, { loading: true, scanned: 0, total: 0, found: 0 });
     this.on.onProgress?.(id, this.progress.get(id));
-    this.worker.postMessage({ type: 'open', book: id, pdf: buf, page: page > 1 ? page : (meta?.pos?.pageNumber || 1) }, [buf]);
+    // readPages/boards: how far an earlier session got, so reading carries on instead of starting over
+    const resume = scan?.boards && scan.readPages ? { scannedPages: scan.readPages, boards: scan.boards } : null;
+    this.worker.postMessage({ type: 'open', book: id, pdf: buf, resume, page: page > 1 ? page : (meta?.pos?.pageNumber || 1) }, [buf]);
   }
 
   async handle(m) {
@@ -87,8 +89,16 @@ export class Scanner {
     if (m.type === 'progress') {
       this.progress.set(id, m);
       this.on.onProgress?.(id, m);
+    } else if (m.type === 'checkpoint') {
+      // keep the diagrams already recognised; just record how far the reading got
+      const old = await store.get('scans', id);
+      if (old?.final || this.current !== id) return;
+      // (scannedPages stays as is: it means "diagrams known", which these pages are not yet)
+      await store.put('scans', id, { diagrams: [], scannedPages: [], ...old, readPages: m.scannedPages, boards: m.boards, final: false, at: Date.now() });
     } else if (m.type === 'results') {
-      await store.put('scans', id, { diagrams: m.diagrams, scannedPages: m.scannedPages, final: m.final, at: Date.now() });
+      // a finished book keeps no board positions: it is never read again
+      await store.put('scans', id, { diagrams: m.diagrams, scannedPages: m.scannedPages, final: m.final,
+        ...(m.final ? {} : { readPages: m.scannedPages, boards: m.boards }), at: Date.now() });
       await store.updateBook(id, { diagrams: m.diagrams.length, scanned: m.final });
       const done = m.final && this.current === id;
       if (done) { this.current = null; this.progress.delete(id); }   // before telling the app, so the book shows as done

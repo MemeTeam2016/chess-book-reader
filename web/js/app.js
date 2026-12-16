@@ -24,7 +24,6 @@ const ui = (() => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) v = {};
   const r = Number(v.ratio);
   v.ratio = Number.isFinite(r) ? Math.min(0.8, Math.max(0.25, r)) : 0.5;
-  if (v.resume !== undefined && typeof v.resume !== 'boolean') delete v.resume;
   return v;
 })();
 const saveUi = () => localStorage.setItem(UI, JSON.stringify(ui));
@@ -664,14 +663,13 @@ window.onAndroidBack = () => {
 // ---------------------------------------------------------------- start
 applyRatio();
 const books = await store.all('books');
-const last = books.sort((a, b) => (b.opened || 0) - (a.opened || 0))[0];
 for (const b of books) {
   const scan = await store.get('scans', b.id);
   if (!scan?.final) scanner.add(b.id);
 }
 await showLibrary();
-if (android?.takeIntentPdf && android.hasIntentPdf?.()) takeIntentPdf();
-else if (last && ui.resume !== false) openBook(last.id);   // pick up where you left off
+if (android?.takeIntentPdf && android.hasIntentPdf?.()) takeIntentPdf();   // "Open with" from another app
+// otherwise start on the book list; each book still reopens at its saved page
 
 // for poking at from the browser console while testing
 window.__cbr = { viewer, eventBus, get book() { return book; }, board, scanner };
