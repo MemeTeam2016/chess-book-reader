@@ -9,6 +9,7 @@
 //        resume = { scannedPages, boards } saved from an earlier session, to carry on from
 //      { type: 'focus', page, urgent }  urgent = someone is waiting on this page
 //      { type: 'stop' }                 abandon the current book
+//      { type: 'watch', on }            whether the book is open in the reader
 // out: { type: 'progress', book, scanned, total, found, loading? }
 //      { type: 'results', book, diagrams, scannedPages: [1-based], boards, final }
 //      { type: 'checkpoint', book, scannedPages, boards }   progress worth saving
@@ -27,6 +28,7 @@ let todo = null;        // Set of 0-based pages still to scan
 let scanned = [];       // 1-based
 let focus = 0;          // 0-based
 let urgent = false;
+let watched = false;     // open in the reader: worth showing diagrams as the scan grows
 let found = 0;
 let lastRecognisedAt = 0;
 let running = false;
@@ -51,7 +53,14 @@ async function boot() {
   await py.runPythonAsync("import sys\nsys.path.insert(0, '/work')\nimport bookscan");
 }
 
-const yieldToMessages = () => new Promise((r) => setTimeout(r, 0));
+// Let waiting messages (focus, stop, another book) in between steps. Not with
+// setTimeout: once the app has been off screen for a few minutes the browser
+// lets timers fire only about once a minute, which stalled the scan in the
+// background. A message round trip is never held back like that.
+const tick = new MessageChannel();
+const ticks = [];
+tick.port1.onmessage = () => ticks.shift()?.();
+const yieldToMessages = () => new Promise((r) => { ticks.push(r); tick.port2.postMessage(0); });
 
 // the next few unscanned pages: the focus page, then forward, with a little look-back
 function nextPages(n) {
@@ -96,11 +105,14 @@ async function loop() {
     await yieldToMessages();
     if (myGen !== gen) return;
     const focusDone = !todo.has(focus);
-    // recognise when someone is waiting on a page, after the first stretch of
-    // pages, and then each time the scanned part of the book has doubled
+    // recognise when someone is waiting on a page; and while the book is open in
+    // the reader, after the first stretch of pages and then each time the scanned
+    // part has doubled. A pass looks at every board so far and the worker can't
+    // switch books during one, so a book nobody is looking at gets a single pass
+    // at the end.
     if ((urgent && focusDone) ||
-        (lastRecognisedAt === 0 && scanned.length >= Math.min(24, total)) ||
-        (lastRecognisedAt > 0 && scanned.length >= lastRecognisedAt * 2 + 10)) {
+        (watched && lastRecognisedAt === 0 && scanned.length >= Math.min(24, total)) ||
+        (watched && lastRecognisedAt > 0 && scanned.length >= lastRecognisedAt * 2 + 10)) {
       urgent = false;
       if (found) recognise(false);
       await yieldToMessages();
@@ -123,11 +135,13 @@ self.onmessage = async (e) => {
       }
       return;
     }
+    if (m.type === 'watch') { watched = !!m.on; return; }
     if (m.type === 'stop') { gen++; todo = null; running = false; return; }
     if (m.type === 'open') {
       const myGen = ++gen;
       running = false;
       bookId = m.book;
+      watched = !!m.watched;
       // wait for the whole start-up, not just for py: boot() sets py before /work and the scripts exist
       if (!booting) booting = boot().catch((e) => { booting = null; py = null; throw e; });   // a failed start can be retried
       post({ type: 'progress', scanned: 0, total: 0, found: 0, loading: true });

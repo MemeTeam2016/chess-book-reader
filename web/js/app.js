@@ -212,7 +212,11 @@ async function addFile(file) {
     store.persist();
     const scan = await store.get('scans', meta.id);
     if (!scan?.final) scanner.add(meta.id);
-    openBook(meta.id);
+    await openBook(meta.id);
+    if (!scan?.final) {
+      toast("Reading this book's diagrams. You can keep reading or switch apps, but don't close "
+        + 'Chess Books from your recent apps until it reaches 100%. (If you do, it carries on next time.)', null, 12000);
+    }
   } catch (e) {
     toast('Could not add that file: ' + e.message);
   }
@@ -262,12 +266,15 @@ const scanner = new Scanner({
   onProgress(id, m) {
     if (book?.meta.id === id) { book.progress = m; updateScanChip(); }
     updateLibraryRow(id);
+    reportScan();
   },
   onResults(id, m) {
     if (book?.meta.id === id) setDiagrams(m.diagrams, m.scannedPages, m.final);
     updateLibraryRow(id);
+    reportScan();
   },
   onError(id, text) {
+    reportScan();
     if (book?.meta.id === id) {
       book.scanError = text;
       updateScanChip();
@@ -276,6 +283,34 @@ const scanner = new Scanner({
     updateLibraryRow(id);
   },
 });
+
+// Tell Android while a book is being read, so it keeps the app running (with a
+// progress notification) when it leaves the screen. Sent only when something
+// visible changes; "finished" waits a moment, as one book hands over to the next.
+let scanReport = '';
+let scanIdleTimer = 0;
+async function reportScan() {
+  if (!android?.scanning) return;
+  const id = scanner.current;
+  if (!id) {
+    clearTimeout(scanIdleTimer);
+    scanIdleTimer = setTimeout(() => {
+      if (scanner.current || scanReport === 'idle') return;
+      scanReport = 'idle';
+      android.scanning(false, '', -1);
+    }, 3000);
+    return;
+  }
+  clearTimeout(scanIdleTimer);
+  const p = scanner.progress.get(id);
+  const pct = p && p.total && !p.loading ? Math.floor(100 * p.scanned / p.total) : -1;
+  const name = (await store.get('books', id))?.name || 'Chess book';
+  if (scanner.current !== id) return;
+  const key = `${id}:${pct}`;
+  if (key === scanReport) return;
+  scanReport = key;
+  android.scanning(true, name, pct);
+}
 
 let openSeq = 0;         // bumped by showLibrary/openBook so a slow open can't land on top of the library
 let opening = 0;         // openSeq of a book still being opened, or 0
@@ -325,6 +360,7 @@ async function openBookInner(id, seq) {
   if (!cached || !cached.final) {
     scanner.add(id);
     scanner.prefer(id, meta.pos?.pageNumber || 1);
+    scanner.watch(id);
     book.progress = scanner.status(id).state === 'reading' ? scanner.progress.get(id) : null;
     book.scanError = scanner.errors.get(id) || null;
   }
@@ -340,6 +376,7 @@ function closeBook() {
   step(() => closeBoard());
   pendingTap = null;
   book = null;
+  step(() => scanner.watch(null));
   step(() => viewer.setDocument(null));
   step(() => linkService.setDocument(null));
   // pdf.js 6: the document is freed through its loading task
@@ -584,7 +621,8 @@ $('scanChip').onclick = () => {
   if (book.final) return toast(`${book.diagrams.length} diagrams found. Double-tap one to open it on the board.`);
   const p = book.progress;
   toast(p?.loading || !p?.total ? 'Starting the diagram reader…'
-    : `Reading diagrams: page ${p.scanned} of ${p.total}, ${p.found} found so far. Pages near where you are go first.`);
+    : `Reading diagrams: page ${p.scanned} of ${p.total}, ${p.found} found so far. Pages near where you are go first. `
+      + "Don't close the app from your recent apps until it reaches 100%.", null, 7000);
 };
 
 // little marks on the diagrams that have been read
@@ -738,7 +776,8 @@ window.onAndroidBack = () => {
 // ---------------------------------------------------------------- start
 applyRatio();
 applyImmersive();
-const books = await store.all('books');
+// the most recently opened book is read first (new books count as opened when added)
+const books = (await store.all('books')).sort((a, b) => (b.opened || 0) - (a.opened || 0));
 for (const b of books) {
   const scan = await store.get('scans', b.id);
   if (!scan?.final) scanner.add(b.id);

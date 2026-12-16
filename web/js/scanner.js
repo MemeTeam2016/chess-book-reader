@@ -15,6 +15,7 @@ export class Scanner {
     this.errors = new Map();   // id -> text
     this.retried = new Set();  // ids that already had their one automatic retry
     this.worker = null;
+    this.watched = null;      // id of the book open in the reader
   }
 
   status(id) {
@@ -42,6 +43,13 @@ export class Scanner {
     if (this.current) this.queue.splice(1, 0, this.current);   // put back the one it interrupts
     this.current = null;
     this.next(page);
+  }
+
+  // which book is open in the reader (null: none). Only that one gets
+  // recognition passes while its scan is still going.
+  watch(id) {
+    this.watched = id;
+    this.worker?.postMessage({ type: 'watch', on: !!id && id === this.current });
   }
 
   focus(id, page, urgent = false) {
@@ -80,7 +88,7 @@ export class Scanner {
     this.on.onProgress?.(id, this.progress.get(id));
     // readPages/boards: how far an earlier session got, so reading carries on instead of starting over
     const resume = scan?.boards && scan.readPages ? { scannedPages: scan.readPages, boards: scan.boards } : null;
-    this.worker.postMessage({ type: 'open', book: id, pdf: buf, resume, page: page > 1 ? page : (meta?.pos?.pageNumber || 1) }, [buf]);
+    this.worker.postMessage({ type: 'open', book: id, pdf: buf, resume, watched: id === this.watched, page: page > 1 ? page : (meta?.pos?.pageNumber || 1) }, [buf]);
   }
 
   async handle(m) {

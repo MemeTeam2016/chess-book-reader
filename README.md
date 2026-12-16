@@ -13,7 +13,8 @@ no technical knowledge needed.**
   Drive, Downloads etc. Books are copied into the app's storage.
 - **Diagram reading.** [pdf2fen](../pdf2fen) runs in the background on Pyodide. It starts with
   the pages near where you are, then scans the rest of the book. Results are kept, so each book
-  is scanned only once. Green outlines mark diagrams it has read; orange dashed ones are
+  is scanned only once. Books are read one at a time, the one you open first; reading carries on
+  in the background (another app, screen off) with a progress notification. Green outlines mark diagrams it has read; orange dashed ones are
   readings that look wrong. The ♞ chip shows progress.
 - **Double-tap a diagram** to open it on the board. The PDF and the board share the screen
   half and half. Drag the bar between them to resize (double-click it to reset). The board

@@ -67,12 +67,21 @@ The app keeps its own copy of the book, so you can delete or move the original a
 When you add a book, the app looks through every page and reads the chess diagrams, so that
 it knows which pieces stand on which squares.
 
+- The first time, Android asks whether Chess Books may send you notifications. Tap **Allow**,
+  so you can see its progress in your notifications while you use other apps.
 - A message at the bottom shows that it's reading the diagrams. Swipe it sideways or down to
   hide it.
-- The **♞ chip** at the top shows how far it has got. Tap it to see the progress.
+- The **♞ chip** at the top shows how far it has got. Tap it to see the progress. In the library,
+  each book shows its progress too.
 - It starts with the pages you're looking at, then works through the rest of the book.
-- A long book can take a while. You can keep reading while it works.
-- If you close the app, it carries on from where it stopped next time. Each book is only read once.
+  You don't need to keep the book open: it carries on while you read another book, switch to
+  other apps or turn the screen off.
+- **Don't close Chess Books from your recent apps** (swiping it away) until it reaches 100%.
+  If you do, it carries on from where it stopped next time you open the app.
+- Books are read one at a time. The others show *"Diagrams: waiting to be read"* until their turn.
+  The book you open goes first.
+- At 100% every page has been looked at. The app then takes a little longer to check all the
+  diagrams together, and the book then shows how many diagrams it found. Each book is only read once.
 
 When a diagram has been read, a **green outline** appears around it. An **orange dashed outline**
 means the app thinks it may have misread that diagram (you can fix it, see Part 5).

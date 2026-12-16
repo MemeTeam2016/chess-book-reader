@@ -1,7 +1,9 @@
 package com.memeteam.chessbooks
 
 import android.annotation.SuppressLint
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -33,7 +35,7 @@ import java.io.IOException
  * (needed for WebAssembly workers: Stockfish, Pyodide, pdf.js).
  */
 class MainActivity : ComponentActivity() {
-    private lateinit var web: WebView
+    private lateinit var web: ScanWebView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     @Volatile private var intentPdf: Uri? = null
     @Volatile private var intentSerial = 0
@@ -56,7 +58,7 @@ class MainActivity : ComponentActivity() {
             .addPathHandler("/") { path -> assetResponse(path) }
             .build()
 
-        web = WebView(this)
+        web = ScanWebView(this)
         setContentView(web)
         web.settings.apply {
             javaScriptEnabled = true
@@ -118,15 +120,45 @@ class MainActivity : ComponentActivity() {
         if (takeIntent(intent)) web.evaluateJavascript("window.onAndroidIntent && window.onAndroidIntent()", null)
     }
 
-    // lets the page see it is hidden (it saves the reading position then)
+    // Pausing the WebView lets the page see it is hidden (it saves the reading position
+    // then). Not while a book is being read: see ScanWebView.
+    private var scanning = false
+    private var webPaused = false
+
     override fun onPause() {
         super.onPause()
-        web.onPause()
+        if (!scanning) { web.onPause(); webPaused = true }
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
+        if (webPaused) { web.onResume(); webPaused = false }
+    }
+
+    override fun onDestroy() {
+        ScanService.stop(this)   // the page doing the scan is going away
+        super.onDestroy()
+    }
+
+    private var askedNotify = false
+
+    private fun setScanning(on: Boolean, title: String, percent: Int) {
+        scanning = on
+        web.keepRunning = on
+        if (on) {
+            // the renderer would otherwise lose its priority once the app is off screen
+            web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            ScanService.update(this, title, percent)
+            // the progress notification needs permission on Android 13+; the scan goes on without it
+            if (!askedNotify && Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                askedNotify = true
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            }
+        } else {
+            web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+            ScanService.stop(this)
+        }
     }
 
     private fun takeIntent(intent: Intent?): Boolean {
@@ -224,6 +256,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        /** a book's diagrams are being read ([percent] -1: starting), or reading has finished (on = false) */
+        @JavascriptInterface
+        fun scanning(on: Boolean, title: String, percent: Int) {
+            val t = title.take(200)
+            val p = percent.coerceIn(-1, 100)
+            runOnUiThread { setScanning(on, t, p) }
+        }
+
         @JavascriptInterface
         fun hasIntentPdf(): Boolean = intentPdf != null
 
@@ -244,6 +284,25 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val HOST = WebViewAssetLoader.DEFAULT_DOMAIN
+    }
+}
+
+/**
+ * The browser freezes a page five minutes after it is hidden: timers, storage and
+ * workers all stop, so a diagram scan would stop too. While a book is being read
+ * this WebView keeps telling the browser its window is visible (the foreground
+ * service keeps the app itself running); when reading ends it reports the real state.
+ */
+class ScanWebView(context: android.content.Context) : WebView(context) {
+    var keepRunning = false
+        set(on) {
+            if (field == on) return
+            field = on
+            if (!on) super.onWindowVisibilityChanged(windowVisibility)
+        }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(if (keepRunning) android.view.View.VISIBLE else visibility)
     }
 }
 
