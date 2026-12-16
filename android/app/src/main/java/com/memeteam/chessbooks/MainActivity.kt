@@ -20,6 +20,9 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
 import java.io.IOException
@@ -205,6 +208,20 @@ class MainActivity : ComponentActivity() {
         fun openUrl(url: String) {
             val uri = Uri.parse(url)
             runOnUiThread { openExternal(uri) }   // openExternal checks the scheme
+        }
+
+        /** full screen (landscape reading): hide the status and navigation bars; a swipe in from an edge shows them for a moment */
+        @JavascriptInterface
+        fun setFullscreen(on: Boolean) {
+            runOnUiThread {
+                val c = WindowCompat.getInsetsController(window, window.decorView)
+                if (on) {
+                    c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    c.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    c.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
         }
 
         @JavascriptInterface

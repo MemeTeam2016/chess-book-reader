@@ -329,7 +329,7 @@ export class BoardPane {
     const box = $('.bp-moves', this.root);
     box.textContent = '';
     if (!this.root_ || !this.root_.children.length) {
-      box.append(el('span', 'muted', this.root_?.bad ? '' : 'Move a piece to start analysing.'));
+      // (no hint text: the space goes to the board)
       return;
     }
     const plyOf = (fen) => { const [, t, , , , n] = fen.split(' '); return (+n - 1) * 2 + (t === 'b' ? 1 : 0); };
@@ -578,25 +578,25 @@ export class BoardPane {
     this.engine.stop();
   }
 
-  // the board is the largest square that leaves room for the bar, nav and a line of info
+  // the board is the largest square that leaves room for the bar, the nav buttons and
+  // one line of moves (or the engine lines); it goes beside or above those, whichever
+  // gives the bigger board
   layout() {
     const r = this.root;
     if (!this.isOpen || !r.clientHeight) return;
     const W = r.clientWidth, H = r.clientHeight;
+    r.classList.remove('side');               // measure the bar and nav in their stacked form
     const bar = $('.bp-bar', r).offsetHeight;
     const evalW = this.prefs.engine && !this.editing ? 14 : 0;
-    // a wide pane (landscape) puts the moves, engine and editor beside the board
-    const sideW = this.editing ? 300 : 190;
-    const side = W - (H - bar) >= sideW * 0.8;
+    // beside: the bar, moves/engine and nav share a column next to the board, so the board gets the full height
+    const sideW = this.editing ? 300 : 156;
+    const sideSize = Math.min(H - (this.editing ? bar : 0) - 8, W - evalW - sideW - 12);
+    const below = this.editing ? $('.bp-edit', r).offsetHeight
+      : $('.bp-nav', r).offsetHeight + (this.prefs.engine ? 62 : 22);
+    const stackSize = Math.min(W - evalW - 4, H - bar - below - 4);
+    const side = sideSize > stackSize;
     r.classList.toggle('side', side);
-    let size;
-    if (side) {
-      size = Math.min(H - bar - 8, W - evalW - sideW - 12);
-    } else {
-      const below = this.editing ? $('.bp-edit', r).offsetHeight
-        : $('.bp-nav', r).offsetHeight + (this.prefs.engine ? 78 : 34);
-      size = Math.min(W - evalW - 8, H - bar - below - 6);
-    }
+    let size = side ? sideSize : stackSize;
     size = Math.max(120, Math.floor(size / 8) * 8);
     r.style.setProperty('--board', size + 'px');
     this.cg.redrawAll();

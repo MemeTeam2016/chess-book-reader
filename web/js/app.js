@@ -462,6 +462,24 @@ container.addEventListener('touchend', (e) => {
   container.scrollTop = p.oy * p.f - p.cy;
 });
 
+// ----- full screen in landscape: the top bar hides; a single tap on the page brings it back
+// (and scrolling or a few seconds without touching it hides it again)
+let singleTapTimer = null, barTimer = null;
+const immersive = () => window.innerWidth > window.innerHeight;
+function setBar(show) {
+  clearTimeout(barTimer);
+  $('reader').classList.toggle('show-bar', show);
+  if (show) barTimer = setTimeout(() => setBar(false), 4000);
+}
+function applyImmersive() {
+  const on = immersive();
+  $('reader').classList.toggle('immersive', on);
+  if (!on) setBar(false);
+  android?.setFullscreen?.(on);   // the Android app also hides the status and navigation bars
+}
+$('reader').querySelector('.topbar').addEventListener('pointerdown', () => { if ($('reader').classList.contains('show-bar')) setBar(true); });
+container.addEventListener('scroll', () => { if ($('reader').classList.contains('show-bar') && !down) setBar(false); }, { passive: true });
+
 // ----- double-tap a diagram
 let lastTap = null;
 let down = null;
@@ -472,9 +490,13 @@ container.addEventListener('pointerup', (e) => {
   const now = performance.now();
   if (lastTap && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) {
     lastTap = null;
+    clearTimeout(singleTapTimer);
     onDoubleTap(e.clientX, e.clientY);
   } else {
     lastTap = { t: now, x: e.clientX, y: e.clientY };
+    // a single tap (no second one follows) shows or hides the top bar in full-screen landscape
+    clearTimeout(singleTapTimer);
+    singleTapTimer = setTimeout(() => { if (immersive()) setBar(!$('reader').classList.contains('show-bar')); }, 390);
   }
 });
 container.addEventListener('pointercancel', () => { down = null; });
@@ -654,7 +676,7 @@ function applyRatio() {
   $('split').style.setProperty('--ratio', r);
   $('split').classList.toggle('row', landscape());
 }
-window.addEventListener('resize', applyRatio);
+window.addEventListener('resize', () => { applyRatio(); applyImmersive(); });
 
 const divider = $('divider');
 divider.addEventListener('pointerdown', (e) => {
@@ -696,6 +718,7 @@ window.onAndroidBack = () => {
 
 // ---------------------------------------------------------------- start
 applyRatio();
+applyImmersive();
 const books = await store.all('books');
 for (const b of books) {
   const scan = await store.get('scans', b.id);
