@@ -18,8 +18,9 @@ const ROLE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'k
 const LETTER = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
 const PREF = 'cbr.board';
 
+// Stockfish always starts off: each diagram opens without the engine (see close())
 function loadPrefs() {
-  try { return { engine: false, ...JSON.parse(localStorage.getItem(PREF) || '{}') }; } catch { return { engine: false }; }
+  try { return { ...JSON.parse(localStorage.getItem(PREF) || '{}'), engine: false }; } catch { return { engine: false }; }
 }
 
 function dests(chess) {
@@ -576,6 +577,12 @@ export class BoardPane {
     this.cancelPromotion?.();
     if (this.editing) this.finishEdit(false, true);
     this.engine.stop();
+    // the next diagram opens with Stockfish off
+    if (this.prefs.engine) {
+      this.prefs.engine = false;
+      localStorage.setItem(PREF, JSON.stringify(this.prefs));
+      this.setEngineButton();
+    }
   }
 
   // the board is the largest square that leaves room for the bar, the nav buttons and
