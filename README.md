@@ -49,7 +49,8 @@ npm install
 npm run vendor          # pdf.js from npm; chess.js, chessground, Stockfish, Pyodide from ..\woodpecker\vendor; pdf2fen.py from ..\pdf2fen
 cd android
 $env:JAVA_HOME = "C:\Program Files\Java\jdk-17.0.2"
-.\gradlew.bat assembleDebug   # app\build\outputs\apk\debug\app-debug.apk
+.\gradlew.bat assembleRelease # app\build\outputs\apk\release\app-release.apk (everyday use)
+.\gradlew.bat assembleDebug   # app\build\outputs\apk\debug\app-debug.apk   (WebView debugging on)
 ```
 Install on the phone with `adb install -r app\build\outputs\apk\debug\app-debug.apk`, or by
 copying the APK to the phone and opening it.
