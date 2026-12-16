@@ -1,0 +1,625 @@
+// Chess Book Reader: a PDF reader (pdf.js) whose chess diagrams open on an
+// analysis board when double-tapped. Diagrams are found and read by pdf2fen
+// running in the background (see scan-worker.js).
+import './polyfills.js';
+import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
+import * as store from './store.js';
+import { BoardPane, looksUpsideDown } from './board.js';
+import { setupColors } from './colors.js';
+import { Scanner } from './scanner.js';
+import { paintIcons, icon } from './icons.js';
+paintIcons();
+
+globalThis.pdfjsLib = pdfjsLib;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./pdf-worker.mjs', import.meta.url).href;
+const { PDFViewer, EventBus, PDFLinkService } = await import('../vendor/pdfjs/pdf_viewer.mjs');
+
+const $ = (id) => document.getElementById(id);
+const PDFJS = new URL('../vendor/pdfjs/', import.meta.url).href;
+const UI = 'cbr.ui';
+const ui = (() => { try { return { ratio: 0.5, ...JSON.parse(localStorage.getItem(UI) || '{}') }; } catch { return { ratio: 0.5 }; } })();
+const saveUi = () => localStorage.setItem(UI, JSON.stringify(ui));
+const colors = setupColors(ui, saveUi);
+const android = window.AndroidApp || null;
+
+// ---------------------------------------------------------------- helpers
+let toastTimer = null;
+function toast(text, action, ms = 3500) {
+  const t = $('toast');
+  t.textContent = text;
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = () => { t.hidden = true; action.run(); };
+    t.append(b);
+  }
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+function dialog(text, { input, ok = 'OK', cancel = 'Cancel' } = {}) {
+  const d = $('dialog');
+  d.querySelector('.dlg-text').textContent = text;
+  const inp = d.querySelector('.dlg-input');
+  inp.hidden = input === undefined;
+  if (input !== undefined) { inp.value = input; inp.inputMode = 'numeric'; }
+  d.querySelector('.dlg-ok').textContent = ok;
+  d.querySelector('.dlg-cancel').textContent = cancel;
+  d.hidden = false;
+  if (input !== undefined) setTimeout(() => { inp.focus(); inp.select(); }, 50);
+  return new Promise((resolve) => {
+    const done = (v) => { d.hidden = true; d.onclick = null; inp.onkeydown = null; resolve(v); };
+    d.querySelector('.dlg-ok').onclick = () => done(input !== undefined ? inp.value : true);
+    d.querySelector('.dlg-cancel').onclick = () => done(null);
+    inp.onkeydown = (e) => { if (e.key === 'Enter') done(inp.value); };
+    d.onclick = (e) => { if (e.target === d) done(null); };
+  });
+}
+
+function openUrl(url) {
+  if (android) android.openUrl(url);
+  else window.open(url, '_blank', 'noopener');
+}
+
+// keep the screen on while the app is open (the Android app also sets FLAG_KEEP_SCREEN_ON)
+let wakeLock = null;
+async function keepAwake() {
+  if (document.visibilityState !== 'visible' || !navigator.wakeLock) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') keepAwake();
+  else savePosition(true);
+});
+keepAwake();
+
+// ---------------------------------------------------------------- library
+async function showLibrary() {
+  openSeq++;
+  closeBook();
+  $('reader').hidden = true;
+  $('library').hidden = false;
+  const books = (await store.all('books')).sort((a, b) => (b.opened || 0) - (a.opened || 0));
+  const list = $('bookList');
+  list.textContent = '';
+  $('emptyLib').hidden = books.length > 0;
+  for (const b of books) {
+    const li = document.createElement('li');
+    li.className = 'book';
+    const info = document.createElement('div');
+    info.className = 'book-info';
+    const name = document.createElement('div');
+    name.className = 'book-name';
+    name.textContent = b.name;
+    const sub = document.createElement('div');
+    sub.className = 'book-sub muted';
+    const page = b.pos?.pageNumber;
+    sub.textContent = b.pages ? (page ? `page ${page} of ${b.pages}` : `${b.pages} pages`) : 'not opened yet';
+    const scan = document.createElement('div');
+    scan.className = 'book-scan muted';
+    scan.dataset.id = b.id;
+    const bar = document.createElement('div');
+    bar.className = 'progress';
+    bar.style.setProperty('--p', b.pages && page ? (page / b.pages) : 0);
+    info.append(name, sub, scan, bar);
+    const del = document.createElement('button');
+    del.className = 'icon del';
+    del.innerHTML = icon('trash');
+    del.setAttribute('aria-label', `Remove ${b.name}`);
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      if (await dialog(`Remove “${b.name}” from the library? Your place, its diagram scan and your corrections go with it. (The PDF file on your phone isn't touched.)`, { ok: 'Remove' })) {
+        scanner.forget(b.id);
+        await store.deleteBook(b.id);
+        showLibrary();
+      }
+    };
+    li.append(info, del);
+    li.onclick = () => openBook(b.id);
+    list.append(li);
+    updateLibraryRow(b.id);
+  }
+}
+
+function updateLibraryRow(id) {
+  const el = document.querySelector(`.book-scan[data-id="${id}"]`);
+  if (!el) return;
+  const st = scanner.status(id);
+  if (st.state === 'reading') {
+    el.textContent = st.loading || !st.total ? 'Reading diagrams: starting…'
+      : `Reading diagrams: ${Math.floor(100 * st.scanned / st.total)}% · ${st.found} found`;
+  } else if (st.state === 'queued') el.textContent = 'Diagrams: waiting to be read';
+  else if (st.state === 'error') el.textContent = 'Diagram reading failed';
+  else {
+    store.get('books', id).then((b) => {
+      if (b) el.textContent = b.scanned || b.diagrams ? `${b.diagrams || 0} diagrams` : '';
+    });
+  }
+  el.classList.toggle('active', st.state === 'reading');
+}
+
+async function addFile(file) {
+  if (!file) return;
+  if (file.size > 400 * 1024 * 1024) { toast('That file is too big (over 400 MB).'); return; }
+  try {
+    const meta = await store.addBook(file);
+    store.persist();
+    const scan = await store.get('scans', meta.id);
+    if (!scan?.final) scanner.add(meta.id);
+    openBook(meta.id);
+  } catch (e) {
+    toast('Could not add that file: ' + e.message);
+  }
+}
+$('fileInput').addEventListener('change', (e) => { addFile(e.target.files[0]); e.target.value = ''; });
+
+// PDFs opened from another app ("Open with", or a download)
+async function takeIntentPdf() {
+  if (!android || !android.takeIntentPdf) return;
+  const info = android.takeIntentPdf();
+  if (!info) return;
+  try {
+    const { url, name } = JSON.parse(info);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    const blob = await res.blob();
+    android.doneIntentPdf?.();
+    await addFile(new File([blob], name || 'book.pdf', { type: 'application/pdf' }));
+  } catch (e) {
+    toast('Could not open that PDF: ' + e.message);
+  }
+}
+window.onAndroidIntent = takeIntentPdf;
+
+// ---------------------------------------------------------------- reader
+const eventBus = new EventBus();
+const linkService = new PDFLinkService({ eventBus });
+const container = $('pdfContainer');
+const viewer = new PDFViewer({
+  container,
+  viewer: $('pdfViewer'),
+  eventBus,
+  linkService,
+  removePageBorders: true,
+  textLayerMode: 0,
+  annotationMode: pdfjsLib.AnnotationMode.ENABLE,
+  maxCanvasPixels: 2 ** 25,
+  imageResourcesPath: PDFJS + 'images/',
+});
+linkService.setViewer(viewer);
+
+let book = null;        // { meta, doc, diagrams: [], byPage: Map, scanned: Set, final, edits: Map }
+let pendingTap = null;
+
+// reads every book's diagrams in the background, starting as soon as it is imported
+const scanner = new Scanner({
+  onProgress(id, m) {
+    if (book?.meta.id === id) { book.progress = m; updateScanChip(); }
+    updateLibraryRow(id);
+  },
+  onResults(id, m) {
+    if (book?.meta.id === id) setDiagrams(m.diagrams, m.scannedPages, m.final);
+    updateLibraryRow(id);
+  },
+  onError(id, text) {
+    if (book?.meta.id === id) {
+      book.scanError = text;
+      updateScanChip();
+      if (pendingTap) { pendingTap = null; toast('Diagram reading failed: ' + text, null, 6000); }
+    }
+    updateLibraryRow(id);
+  },
+});
+
+let openSeq = 0;         // bumped by showLibrary/openBook so a slow open can't land on top of the library
+async function openBook(id) {
+  const seq = ++openSeq;
+  const meta = await store.get('books', id);
+  const blob = await store.get('files', id);
+  if (seq !== openSeq) return;
+  if (!meta || !blob) { toast('That book is missing from storage.'); return showLibrary(); }
+  closeBook();
+  $('library').hidden = true;
+  $('reader').hidden = false;
+  $('bookTitle').textContent = meta.name;
+  meta.opened = Date.now();
+  store.put('books', id, meta);
+
+  let doc;
+  try {
+    doc = await pdfjsLib.getDocument({
+      data: new Uint8Array(await blob.arrayBuffer()),
+      cMapUrl: PDFJS + 'cmaps/', cMapPacked: true,
+      standardFontDataUrl: PDFJS + 'standard_fonts/',
+      wasmUrl: PDFJS + 'wasm/', iccUrl: PDFJS + 'iccs/',
+      isEvalSupported: false, enableXfa: false,
+    }).promise;
+    if (seq !== openSeq) { doc.loadingTask.destroy(); return; }
+  } catch (e) {
+    if (seq !== openSeq) return;
+    toast('Could not open this PDF: ' + e.message, null, 6000);
+    return showLibrary();
+  }
+  const edits = new Map();
+  for (const e of await store.all('edits')) if (e.key.startsWith(id + ':')) edits.set(e.key, e.fen);
+  if (seq !== openSeq) { doc.loadingTask.destroy(); return; }
+  book = { meta, doc, diagrams: [], byPage: new Map(), scanned: new Set(), final: false, edits };
+  if (meta.pages !== doc.numPages) store.updateBook(id, { pages: doc.numPages });
+  meta.pages = doc.numPages;
+  viewer.setDocument(doc);
+  linkService.setDocument(doc);
+
+  const cached = await store.get('scans', id);
+  if (cached) setDiagrams(cached.diagrams, cached.scannedPages, cached.final);
+  if (!cached || !cached.final) {
+    scanner.add(id);
+    scanner.prefer(id, meta.pos?.pageNumber || 1);
+    book.progress = scanner.status(id).state === 'reading' ? scanner.progress.get(id) : null;
+    book.scanError = scanner.errors.get(id) || null;
+  }
+  updateScanChip();
+}
+
+function closeBook() {
+  if (!book) return;
+  const doc = book.doc;
+  // each step guarded: a failure here must never leave the user stuck in a blank reader
+  const step = (f) => { try { f(); } catch (e) { console.warn('closeBook:', e); } };
+  step(() => savePosition(true));
+  step(() => closeBoard());
+  pendingTap = null;
+  book = null;
+  step(() => viewer.setDocument(null));
+  step(() => linkService.setDocument(null));
+  // pdf.js 6: the document is freed through its loading task
+  step(() => { const t = doc.loadingTask?.destroy?.() ?? doc.destroy?.(); t?.catch?.(() => {}); });
+}
+
+eventBus.on('pagesinit', () => {
+  if (!book) return;
+  const pos = book.meta.pos;
+  viewer.currentScaleValue = pos?.scale || 'page-width';
+  if (pos && pos.pageNumber) {
+    viewer.scrollPageIntoView({
+      pageNumber: pos.pageNumber,
+      destArray: [null, { name: 'XYZ' }, pos.left, pos.top, null],
+      allowNegativeOffset: true,
+    });
+  }
+});
+
+// ----- reading position
+let saveTimer = null;
+let lastLocation = null;
+eventBus.on('updateviewarea', ({ location }) => {
+  if (!book || !location) return;
+  lastLocation = location;
+  $('pageChip').textContent = `${location.pageNumber}/${book.doc.numPages}`;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => savePosition(), 600);
+  scanner.focus(book.meta.id, location.pageNumber);
+});
+
+function savePosition(now) {
+  if (!book || !lastLocation) return;
+  clearTimeout(saveTimer);
+  const scale = viewer.currentScaleValue;
+  book.meta.pos = {
+    pageNumber: lastLocation.pageNumber, top: lastLocation.top, left: lastLocation.left,
+    scale: typeof scale === 'string' && isNaN(+scale) ? scale : viewer.currentScale,
+  };
+  const p = store.updateBook(book.meta.id, { pos: book.meta.pos });
+  if (now) p.catch(() => {});
+}
+window.addEventListener('pagehide', () => savePosition(true));
+
+$('pageChip').onclick = async () => {
+  if (!book) return;
+  const v = await dialog(`Go to page (1–${book.doc.numPages})`, { input: String(viewer.currentPageNumber), ok: 'Go' });
+  const n = parseInt(v, 10);
+  if (n >= 1 && n <= book.doc.numPages) viewer.currentPageNumber = n;
+};
+$('fitBtn').onclick = () => { viewer.currentScaleValue = 'page-width'; };
+$('backBtn').onclick = () => showLibrary();
+$('boardBtn').onclick = () => openBoard('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', { label: 'Analysis board' });
+
+// refit when the pane changes size (split opened, divider dragged, rotation)
+// Only a width change needs a refit: resetting the scale scrolls to the top of the page.
+let fitTimer = null;
+let fitWidth = 0;
+new ResizeObserver(() => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => {
+    if (!book) return;
+    const sv = viewer.currentScaleValue;
+    const w = container.clientWidth;
+    if (w !== fitWidth && (sv === 'page-width' || sv === 'page-fit' || sv === 'auto')) {
+      const loc = lastLocation;
+      viewer.currentScaleValue = sv;
+      if (loc && fitWidth) {
+        viewer.scrollPageIntoView({ pageNumber: loc.pageNumber, destArray: [null, { name: 'XYZ' }, loc.left, loc.top, null], allowNegativeOffset: true });
+      }
+    } else {
+      viewer.update();
+    }
+    fitWidth = w;
+  }, 120);
+}).observe(container);
+
+// ----- pinch to zoom (the page's own zoom is off so double-tap is ours)
+let pinch = null;
+const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+container.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 2 || !book) return;
+  const r = container.getBoundingClientRect();
+  const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
+  const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
+  pinch = { d0: dist(e.touches), scale0: viewer.currentScale, cx, cy, f: 1,
+    ox: container.scrollLeft + cx, oy: container.scrollTop + cy };
+  const v = $('pdfViewer');
+  v.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
+}, { passive: true });
+container.addEventListener('touchmove', (e) => {
+  if (!pinch || e.touches.length !== 2) return;
+  e.preventDefault();
+  const s0 = pinch.scale0;
+  pinch.f = Math.min(6 / s0, Math.max(0.3 / s0, dist(e.touches) / pinch.d0));
+  $('pdfViewer').style.transform = `scale(${pinch.f})`;
+}, { passive: false });
+container.addEventListener('touchend', (e) => {
+  if (!pinch || e.touches.length >= 2) return;
+  const p = pinch;
+  pinch = null;
+  lastTap = null;
+  $('pdfViewer').style.transform = '';
+  if (Math.abs(p.f - 1) < 0.02) return;
+  viewer.currentScale = p.scale0 * p.f;
+  container.scrollLeft = p.ox * p.f - p.cx;
+  container.scrollTop = p.oy * p.f - p.cy;
+});
+
+// ----- double-tap a diagram
+let lastTap = null;
+let down = null;
+container.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, multi: !e.isPrimary }; });
+container.addEventListener('pointerup', (e) => {
+  if (!down || down.multi || pinch || !e.isPrimary) return;
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) { lastTap = null; return; }
+  const now = performance.now();
+  if (lastTap && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) {
+    lastTap = null;
+    onDoubleTap(e.clientX, e.clientY);
+  } else {
+    lastTap = { t: now, x: e.clientX, y: e.clientY };
+  }
+});
+container.addEventListener('pointercancel', () => { down = null; });
+container.addEventListener('dblclick', (e) => e.preventDefault());
+
+function pointOnPage(x, y) {
+  const pageDiv = document.elementFromPoint(x, y)?.closest('.page');
+  if (!pageDiv) return null;
+  const r = pageDiv.getBoundingClientRect();
+  return { page: +pageDiv.dataset.pageNumber, fx: (x - r.left) / r.width, fy: (y - r.top) / r.height, pageDiv };
+}
+
+function diagramAt(page, fx, fy) {
+  const list = book.byPage.get(page) || [];
+  let best = null, bestD = Infinity;
+  for (const d of list) {
+    const [x0, y0, x1, y1] = d.rect;
+    const pad = 0.015;
+    if (fx < x0 - pad || fx > x1 + pad || fy < y0 - pad || fy > y1 + pad) continue;
+    const dd = Math.hypot(fx - (x0 + x1) / 2, fy - (y0 + y1) / 2);
+    if (dd < bestD) { best = d; bestD = dd; }
+  }
+  return best;
+}
+
+function onDoubleTap(x, y) {
+  if (!book) return;
+  const pt = pointOnPage(x, y);
+  if (!pt) return;
+  const d = diagramAt(pt.page, pt.fx, pt.fy);
+  if (d) return openDiagram(d);
+  if (book.scanned.has(pt.page)) {
+    toast('No diagram found here.', { label: 'Set up board', run: () => openBoard('4k3/8/8/8/8/8/8/4K3 w - - 0 1', { label: `p. ${pt.page}`, edit: true }) });
+    return;
+  }
+  pendingTap = { page: pt.page, fx: pt.fx, fy: pt.fy };
+  if (!scanner.busy(book.meta.id)) {
+    pendingTap = null;
+    toast('Diagram reading has stopped.', { label: 'Set up board', run: () => openBoard('4k3/8/8/8/8/8/8/4K3 w - - 0 1', { label: `p. ${pt.page}`, edit: true }) }, 6000);
+    return;
+  }
+  scanner.prefer(book.meta.id, pt.page);
+  scanner.focus(book.meta.id, pt.page, true);
+  const st = scanner.status(book.meta.id);
+  toast(st.loading || st.state !== 'reading' ? 'Starting the diagram reader, then reading this page…' : 'Reading the diagrams on this page…',
+    { label: 'Set up board', run: () => { pendingTap = null; openBoard('4k3/8/8/8/8/8/8/4K3 w - - 0 1', { label: `p. ${pt.page}`, edit: true }); } }, 60000);
+}
+
+// ---------------------------------------------------------------- diagram scan
+function setDiagrams(diagrams, scannedPages, final) {
+  book.diagrams = diagrams;
+  book.byPage = new Map();
+  for (const d of diagrams) {
+    if (!book.byPage.has(d.page)) book.byPage.set(d.page, []);
+    book.byPage.get(d.page).push(d);
+  }
+  book.scanned = new Set(scannedPages);
+  book.final = final;
+  updateScanChip();
+  for (let i = 0; i < book.doc.numPages; i++) markPage(viewer.getPageView(i));
+  if (pendingTap && book.scanned.has(pendingTap.page)) {
+    const t = pendingTap;
+    pendingTap = null;
+    $('toast').hidden = true;
+    const d = diagramAt(t.page, t.fx, t.fy);
+    if (d) openDiagram(d);
+    else toast('No diagram found here.');
+  }
+}
+
+function updateScanChip() {
+  const c = $('scanChip');
+  if (!book) return;
+  const n = book.diagrams.length;
+  if (book.final) c.textContent = `♞ ${n}`;
+  else if (book.scanError) c.textContent = '♞ !';
+  else if (book.progress?.loading) c.textContent = '♞ …';
+  else if (book.progress?.total) c.textContent = `♞ ${Math.floor(100 * book.progress.scanned / book.progress.total)}%`;
+  else c.textContent = '♞ …';
+  c.title = book.final ? `${n} diagrams found` : 'Reading the diagrams';
+}
+$('scanChip').onclick = () => {
+  if (!book) return;
+  if (book.scanError) return toast('Diagram reading failed: ' + book.scanError, null, 6000);
+  if (book.final) return toast(`${book.diagrams.length} diagrams found. Double-tap one to open it on the board.`);
+  const p = book.progress;
+  toast(p?.loading || !p?.total ? 'Starting the diagram reader…'
+    : `Reading diagrams: page ${p.scanned} of ${p.total}, ${p.found} found so far. Pages near where you are go first.`);
+};
+
+// little marks on the diagrams that have been read
+function markPage(pv) {
+  if (!pv || !pv.div || !book) return;
+  pv.div.querySelectorAll('.diag-mark').forEach((m) => m.remove());
+  for (const d of book.byPage.get(pv.id) || []) {
+    const m = document.createElement('div');
+    m.className = 'diag-mark' + (d.status === 'ok' || book.edits.has(keyOf(d)) ? '' : ' doubt');
+    const [x0, y0, x1, y1] = d.rect;
+    Object.assign(m.style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
+    pv.div.append(m);
+  }
+}
+eventBus.on('pagerendered', ({ source }) => markPage(source));
+
+// ---------------------------------------------------------------- board
+const keyOf = (d) => `${book.meta.id}:${d.page}:${d.index}`;
+const board = new BoardPane($('boardPane'), {
+  onClose: () => closeBoard(),
+  openUrl,
+  onEdited: (fen, meta) => {
+    if (!book || !meta?.diagramKey) return;
+    book.edits.set(meta.diagramKey, fen);
+    store.put('edits', meta.diagramKey, { key: meta.diagramKey, fen });
+    for (let i = 0; i < book.doc.numPages; i++) markPage(viewer.getPageView(i));
+  },
+});
+
+function openDiagram(d) {
+  const key = keyOf(d);
+  let fen = book.edits.get(key);
+  let orientation = 'white';
+  let warning = '';
+  if (!fen) {
+    fen = d.fen;
+    if (looksUpsideDown(fen)) {
+      const [placement, ...rest] = fen.split(' ');
+      fen = [placement.split('/').reverse().map((r) => r.split('').reverse().join('')).join('/'), ...rest].join(' ');
+      orientation = 'black';
+      warning = "Drawn from Black's side? Pieces turned round — check them.";
+    } else if (d.status === 'illegal' || d.status === 'bad' || d.status === 'incomplete') {
+      warning = 'This reading looks wrong. Tap ✎ to fix it.';
+    } else if (!book.final) {
+      warning = 'Early reading (book still being scanned). Tap ✎ if a piece is off.';
+    }
+  }
+  openBoard(fen, { label: `p. ${d.page} · diagram ${d.index}`, warning, diagramKey: key, orientation, rect: d.rect, page: d.page });
+}
+
+function openBoard(fen, meta) {
+  const wasOpen = !$('boardPane').hidden;
+  $('boardPane').hidden = false;
+  $('divider').hidden = false;
+  applyRatio();
+  board.open(fen, meta);
+  if (meta.edit) board.startEdit();
+  if (meta.rect) requestAnimationFrame(() => requestAnimationFrame(() => revealDiagram(meta.page, meta.rect, !wasOpen)));
+}
+
+function closeBoard() {
+  if ($('boardPane').hidden) return;
+  board.close();
+  $('boardPane').hidden = true;
+  $('divider').hidden = true;
+}
+
+// keep the diagram (and the text after it) in view above the board
+function revealDiagram(page, rect, scroll) {
+  const pv = viewer.getPageView(page - 1);
+  if (!pv?.div) return;
+  const pr = pv.div.getBoundingClientRect();
+  const cr = container.getBoundingClientRect();
+  const top = pr.top + rect[1] * pr.height;
+  const bottom = pr.top + rect[3] * pr.height;
+  if (scroll || top < cr.top || bottom > cr.bottom) container.scrollTop += top - cr.top - 8;
+  const f = document.createElement('div');
+  f.className = 'diag-flash';
+  Object.assign(f.style, { left: `${rect[0] * 100}%`, top: `${rect[1] * 100}%`, width: `${(rect[2] - rect[0]) * 100}%`, height: `${(rect[3] - rect[1]) * 100}%` });
+  pv.div.append(f);
+  setTimeout(() => f.remove(), 1200);
+}
+
+// ----- split between book and board
+const landscape = () => window.innerWidth > window.innerHeight;
+function applyRatio() {
+  const r = Math.min(0.8, Math.max(0.25, ui.ratio));
+  $('split').style.setProperty('--ratio', r);
+  $('split').classList.toggle('row', landscape());
+}
+window.addEventListener('resize', applyRatio);
+
+const divider = $('divider');
+divider.addEventListener('pointerdown', (e) => {
+  divider.setPointerCapture(e.pointerId);
+  divider.classList.add('drag');
+  const rect = $('split').getBoundingClientRect();
+  const move = (ev) => {
+    ui.ratio = landscape() ? (rect.right - ev.clientX) / rect.width : (rect.bottom - ev.clientY) / rect.height;
+    applyRatio();
+  };
+  const up = () => {
+    divider.classList.remove('drag');
+    divider.removeEventListener('pointermove', move);
+    divider.removeEventListener('pointerup', up);
+    divider.removeEventListener('pointercancel', up);
+    ui.ratio = Math.min(0.8, Math.max(0.25, ui.ratio));
+    saveUi();
+  };
+  divider.addEventListener('pointermove', move);
+  divider.addEventListener('pointerup', up);
+  divider.addEventListener('pointercancel', up);
+});
+divider.addEventListener('dblclick', () => { ui.ratio = 0.5; applyRatio(); saveUi(); });
+
+// ---------------------------------------------------------------- back button
+// The Android app calls this for the system back gesture; false = leave the app.
+window.onAndroidBack = () => {
+  if (!$('dialog').hidden) { $('dialog').querySelector('.dlg-cancel').click(); return true; }
+  if (colors.close()) return true;
+  if (!$('boardPane').hidden) {
+    if (board.editing) board.finishEdit(false);
+    else closeBoard();
+    return true;
+  }
+  if (!$('reader').hidden) { showLibrary(); return true; }
+  return false;
+};
+
+// ---------------------------------------------------------------- start
+applyRatio();
+const books = await store.all('books');
+const last = books.sort((a, b) => (b.opened || 0) - (a.opened || 0))[0];
+for (const b of books) {
+  const scan = await store.get('scans', b.id);
+  if (!scan?.final) scanner.add(b.id);
+}
+await showLibrary();
+if (android?.takeIntentPdf && android.hasIntentPdf?.()) takeIntentPdf();
+else if (last && ui.resume !== false) openBook(last.id);   // pick up where you left off
+
+// for poking at from the browser console while testing
+window.__cbr = { viewer, eventBus, get book() { return book; }, board, scanner };

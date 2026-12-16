@@ -1,0 +1,15 @@
+{
+  "name": "chess-book-reader",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "vendor": "node tools/vendor.mjs",
+    "serve": "node tools/serve.mjs",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "pdfjs-dist": "^6.5.438"
+  },
+  "license": "Unlicense"
+}

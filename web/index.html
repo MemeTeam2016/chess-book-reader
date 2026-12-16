@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e0e10">
+<title>Chess Book Reader</title>
+<link rel="stylesheet" href="vendor/pdfjs/pdf_viewer.css">
+<link rel="stylesheet" href="vendor/chessground.base.css">
+<link rel="stylesheet" href="vendor/chessground.brown.css">
+<link rel="stylesheet" href="vendor/chessground.cburnett.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <!-- library -->
+  <section id="library" class="view">
+    <header class="topbar">
+      <h1>Chess Books</h1>
+      <label class="btn primary" for="fileInput"><span data-icon="plus"></span>Add book</label>
+      <input id="fileInput" type="file" accept="application/pdf,.pdf" hidden>
+    </header>
+    <ul id="bookList"></ul>
+    <p id="emptyLib" class="muted center" hidden>No books yet. Tap <b>Add book</b> to open a PDF.<br>
+      Double-tap a diagram while reading to open it on the board.</p>
+  </section>
+
+  <!-- reader -->
+  <section id="reader" class="view" hidden>
+    <header class="topbar slim">
+      <button class="icon" id="backBtn" aria-label="Library" data-icon="back"></button>
+      <div id="bookTitle" class="title"></div>
+      <button class="chip" id="scanChip" title="Diagram reading progress"></button>
+      <button class="chip" id="pageChip" title="Go to page"></button>
+      <button class="icon" id="colorBtn" title="Page and board colours" aria-label="Colours" data-icon="contrast"></button>
+      <button class="icon" id="fitBtn" title="Fit width" aria-label="Fit page width" data-icon="width"></button>
+      <button class="icon" id="boardBtn" title="Open an empty analysis board" aria-label="Analysis board" data-icon="board"></button>
+    </header>
+    <div id="split">
+      <div id="pdfPane">
+        <div id="pdfContainer"><div id="pdfViewer" class="pdfViewer"></div></div>
+        <div id="toast" hidden></div>
+      </div>
+      <div id="divider" hidden><span></span></div>
+      <section id="boardPane" hidden></section>
+    </div>
+  </section>
+
+  <div id="colorMenu" hidden>
+    <div class="color-panel">
+      <div class="color-head">
+        <b>Colours</b>
+        <button id="quickSwitch" class="chip" title="Flip between Day and the last other mode">Quick switch</button>
+        <button id="colorDone" class="icon" aria-label="Close" data-icon="close"></button>
+      </div>
+      <div class="color-label">Pages</div>
+      <div id="pageModes"></div>
+      <div class="strength">
+        <label for="strength">Intensity <span id="strengthMode"></span></label>
+        <input id="strength" type="range" min="0" max="100" step="1">
+        <output id="strengthVal"></output>
+      </div>
+      <div class="color-label">Board</div>
+      <div id="boardThemes"></div>
+    </div>
+  </div>
+
+  <div id="dialog" hidden>
+    <div class="dlg">
+      <p class="dlg-text"></p>
+      <input class="dlg-input" hidden>
+      <div class="dlg-buttons"><button class="dlg-cancel">Cancel</button><button class="dlg-ok primary">OK</button></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

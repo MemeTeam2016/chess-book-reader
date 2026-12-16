@@ -1,0 +1,232 @@
+package com.memeteam.chessbooks
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
+import java.io.IOException
+
+/**
+ * Hosts the web app (assets/www) in a WebView served from
+ * https://appassets.androidplatform.net/ so it runs as a secure origin
+ * (needed for WebAssembly workers: Stockfish, Pyodide, pdf.js).
+ */
+class MainActivity : ComponentActivity() {
+    private lateinit var web: WebView
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    @Volatile private var intentPdf: Uri? = null
+    @Volatile private var intentSerial = 0
+
+    private val pickPdf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        fileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+        fileCallback = null
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // never let the screen sleep while the app is open
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        if (BuildConfigHelper.isDebuggable(this)) WebView.setWebContentsDebuggingEnabled(true)
+
+        val loader = WebViewAssetLoader.Builder()
+            .addPathHandler("/intent/") { intentPdfResponse() }
+            .addPathHandler("/") { path -> assetResponse(path) }
+            .build()
+
+        web = WebView(this)
+        setContentView(web)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mediaPlaybackRequiresUserGesture = true
+            builtInZoomControls = false
+            setSupportZoom(false)
+            textZoom = 100
+        }
+        web.addJavascriptInterface(Bridge(), "AndroidApp")
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                loader.shouldInterceptRequest(request.url)
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (request.url.host == HOST) return false
+                openExternal(request.url)   // Lichess and other web links go to the browser / Lichess app
+                return true
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // the page ran out of memory or crashed: start over rather than close the app
+                recreate()
+                return true
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams
+            ): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                return try {
+                    pickPdf.launch(arrayOf("application/pdf"))
+                    true
+                } catch (e: ActivityNotFoundException) {
+                    fileCallback = null
+                    false
+                }
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                web.evaluateJavascript("window.onAndroidBack ? window.onAndroidBack() : false") { r ->
+                    if (r != "true") finish()
+                }
+            }
+        })
+
+        takeIntent(intent)
+        web.loadUrl("https://$HOST/index.html")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (takeIntent(intent)) web.evaluateJavascript("window.onAndroidIntent && window.onAndroidIntent()", null)
+    }
+
+    // lets the page see it is hidden (it saves the reading position then)
+    override fun onPause() {
+        super.onPause()
+        web.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+    }
+
+    private fun takeIntent(intent: Intent?): Boolean {
+        val uri: Uri? = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33)
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> null
+        }
+        if (uri == null) return false
+        intentPdf = uri
+        intentSerial++
+        return true
+    }
+
+    private fun openExternal(uri: Uri) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
+
+    private fun displayName(uri: Uri): String {
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.let { return it }
+            }
+        } catch (_: Exception) {
+        }
+        return uri.lastPathSegment?.substringAfterLast('/') ?: "book.pdf"
+    }
+
+    private fun intentPdfResponse(): WebResourceResponse? {
+        val uri = intentPdf ?: return null
+        return try {
+            val stream = contentResolver.openInputStream(uri) ?: return null
+            WebResourceResponse("application/pdf", null, stream)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun assetResponse(path: String): WebResourceResponse? {
+        val p = path.ifEmpty { "index.html" }
+        if (p.contains("..")) return null
+        return try {
+            val stream = assets.open("www/$p")
+            WebResourceResponse(mimeOf(p), if (isText(p)) "utf-8" else null, stream).apply {
+                responseHeaders = mapOf("Cache-Control" to "no-cache")
+            }
+        } catch (e: IOException) {
+            WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), null)
+        }
+    }
+
+    private fun isText(p: String) = p.substringAfterLast('.') in setOf("html", "js", "mjs", "css", "json", "py", "svg")
+
+    private fun mimeOf(p: String): String = when (p.substringAfterLast('.').lowercase()) {
+        "html" -> "text/html"
+        "js", "mjs" -> "text/javascript"
+        "css" -> "text/css"
+        "json" -> "application/json"
+        "wasm" -> "application/wasm"
+        "svg" -> "image/svg+xml"
+        "py" -> "text/plain"
+        "zip", "whl" -> "application/zip"
+        "ttf" -> "font/ttf"
+        else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(p.substringAfterLast('.'))
+            ?: "application/octet-stream"
+    }
+
+    inner class Bridge {
+        @JavascriptInterface
+        fun openUrl(url: String) {
+            val uri = Uri.parse(url)
+            if (uri.scheme == "https" || uri.scheme == "http") runOnUiThread { openExternal(uri) }
+        }
+
+        @JavascriptInterface
+        fun hasIntentPdf(): Boolean = intentPdf != null
+
+        /** {"url": ..., "name": ...} for the PDF another app asked us to open, once; else null */
+        @JavascriptInterface
+        fun takeIntentPdf(): String? {
+            val uri = intentPdf ?: return null
+            val name = displayName(uri)
+            return JSONObject().put("url", "https://$HOST/intent/$intentSerial.pdf").put("name", name).toString()
+        }
+
+        /** the page has read the PDF into its library */
+        @JavascriptInterface
+        fun doneIntentPdf() {
+            intentPdf = null
+        }
+    }
+
+    companion object {
+        const val HOST = WebViewAssetLoader.DEFAULT_DOMAIN
+    }
+}
+
+object BuildConfigHelper {
+    fun isDebuggable(a: ComponentActivity) =
+        (a.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+}

@@ -1,0 +1,141 @@
+// Finds and reads the chess diagrams in a book with pdf2fen (Python) on Pyodide.
+// Pages near the one being read are scanned first; recognition reruns as more
+// of the book is scanned, because pdf2fen learns the book's piece set from
+// every diagram it has seen.
+//
+// One worker serves the whole app session (booting Pyodide twice in one
+// WebView process can hang), scanning one book at a time.
+// in:  { type: 'open', book, pdf: ArrayBuffer, page }  page = 1-based page to start near
+//      { type: 'focus', page, urgent }  urgent = someone is waiting on this page
+//      { type: 'stop' }                 abandon the current book
+// out: { type: 'progress', book, scanned, total, found, loading? }
+//      { type: 'results', book, diagrams, scannedPages: [1-based], final }
+//      { type: 'error', book, text }
+import { loadPyodide } from '../vendor/pyodide/pyodide.mjs';
+
+const vendor = new URL('../vendor/', import.meta.url).href;
+let bookId = null;
+let gen = 0;           // bumped when the book changes, so an old scan loop stops
+const post = (m) => self.postMessage({ book: bookId, ...m });
+
+let py = null;
+let total = 0;
+let todo = null;        // Set of 0-based pages still to scan
+let scanned = [];       // 1-based
+let focus = 0;          // 0-based
+let urgent = false;
+let found = 0;
+let lastRecognisedAt = 0;
+let running = false;
+let booting = null;
+
+async function boot() {
+  py = await loadPyodide({ indexURL: vendor + 'pyodide/', stdout: () => {}, stderr: () => {} });
+  await py.loadPackage(['numpy', 'opencv-python', 'pymupdf', vendor + 'pyodide/chess-2.0.0-py3-none-any.whl'],
+    { messageCallback: () => {}, errorCallback: () => {} });
+  py.FS.mkdirTree('/work');
+  for (const [src, dst] of [
+    [vendor + 'pdf2fen/pdf2fen.py', 'pdf2fen.py'],
+    [vendor + 'pdf2fen/DejaVuSans.ttf', 'DejaVuSans.ttf'],
+    [new URL('../py/bookscan.py', import.meta.url).href, 'bookscan.py'],
+  ]) {
+    const res = await fetch(src);
+    if (!res.ok) throw new Error(`could not load ${dst}`);
+    py.FS.writeFile('/work/' + dst, new Uint8Array(await res.arrayBuffer()));
+  }
+  await py.runPythonAsync("import sys\nsys.path.insert(0, '/work')\nimport bookscan");
+}
+
+const yieldToMessages = () => new Promise((r) => setTimeout(r, 0));
+
+// the next few unscanned pages: the focus page, then forward, with a little look-back
+function nextPages(n) {
+  const out = [];
+  const order = [];
+  for (let d = 0; d < total; d++) {
+    order.push(focus + d);
+    if (d > 0 && d <= 3) order.push(focus - d);
+  }
+  for (let p = 0; p < total; p++) order.push(p);
+  for (const p of order) {
+    if (p >= 0 && p < total && todo.has(p) && !out.includes(p)) out.push(p);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
+function recognise(final) {
+  const diagrams = JSON.parse(py.runPython('bookscan.results()'));
+  lastRecognisedAt = scanned.length;
+  post({ type: 'results', diagrams, scannedPages: scanned.slice(), final });
+}
+
+async function loop() {
+  const myGen = gen;
+  running = true;
+  const sbScan = py.globals.get('bookscan').scan;
+  while (todo.size) {
+    if (myGen !== gen) return;
+    const pages = nextPages(urgent ? 1 : 3);
+    found += sbScan(JSON.stringify(pages));
+    for (const p of pages) { todo.delete(p); scanned.push(p + 1); }
+    post({ type: 'progress', scanned: scanned.length, total, found });
+    await yieldToMessages();
+    if (myGen !== gen) return;
+    const focusDone = !todo.has(focus);
+    // recognise when someone is waiting on a page, after the first stretch of
+    // pages, and then each time the scanned part of the book has doubled
+    if ((urgent && focusDone) ||
+        (lastRecognisedAt === 0 && scanned.length >= Math.min(24, total)) ||
+        (lastRecognisedAt > 0 && scanned.length >= lastRecognisedAt * 2 + 10)) {
+      urgent = false;
+      if (found) recognise(false);
+      await yieldToMessages();
+      if (myGen !== gen) return;
+    }
+  }
+  recognise(true);
+  running = false;
+}
+
+self.onmessage = async (e) => {
+  const m = e.data;
+  try {
+    if (m.type === 'focus') {
+      focus = Math.max(0, (m.page | 0) - 1);
+      if (m.urgent) {
+        urgent = true;
+        // the page was scanned already but no recognition has run since: run it now
+        if (todo && !todo.has(focus) && lastRecognisedAt < scanned.length && !running) recognise(!todo.size);
+      }
+      return;
+    }
+    if (m.type === 'stop') { gen++; todo = null; running = false; return; }
+    if (m.type === 'open') {
+      const myGen = ++gen;
+      running = false;
+      bookId = m.book;
+      if (!py) {
+        post({ type: 'progress', scanned: 0, total: 0, found: 0, loading: true });
+        if (!booting) booting = boot();
+        await booting;
+        if (myGen !== gen) return;   // another book was asked for meanwhile
+      }
+      py.FS.writeFile('/work/book.pdf', new Uint8Array(m.pdf));
+      const sizes = JSON.parse(py.runPython("bookscan.open_book('/work/book.pdf')"));
+      total = sizes.length;
+      todo = new Set(Array.from({ length: total }, (_, i) => i));
+      scanned = [];
+      found = 0;
+      lastRecognisedAt = 0;
+      focus = Math.max(0, Math.min(total - 1, (m.page | 0) - 1));
+      post({ type: 'progress', scanned: 0, total, found: 0 });
+      await loop();
+    }
+  } catch (err) {
+    const msg = String((err && err.message) || err);
+    post({ type: 'error', text: /memory|alloc/i.test(msg)
+      ? 'Ran out of memory reading the diagrams in this book.'
+      : msg.split('\n').filter(Boolean).slice(-1)[0] });
+  }
+};
