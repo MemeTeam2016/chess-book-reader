@@ -86,6 +86,7 @@ button.chip.on, button.icon.on { background: var(--accent-soft); color: var(--ac
 
 #toast { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 20; display: flex; align-items: center; gap: 10px;
   background: #f2f2f4; color: #111114; padding: 10px 10px 10px 16px; border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 14px; }
+#toast { touch-action: none; user-select: none; transition: transform .18s ease, opacity .18s ease; }
 #toast button { margin-left: auto; white-space: nowrap; background: transparent; color: #3b55d9; font-weight: 600; }
 
 /* board pane */

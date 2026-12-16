@@ -41,9 +41,43 @@ function toast(text, action, ms = 3500) {
     b.onclick = () => { t.hidden = true; action.run(); };
     t.append(b);
   }
+  t.style.transform = ''; t.style.opacity = '';
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+function hideToast() { clearTimeout(toastTimer); $('toast').hidden = true; }
+
+// swipe the message sideways (or down) to dismiss it
+{
+  const t = $('toast');
+  let start = null;
+  t.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    t.style.transition = 'none';
+  });
+  t.addEventListener('pointermove', (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    const dx = e.clientX - start.x, dy = Math.max(0, e.clientY - start.y);
+    if (Math.abs(dx) > 6 || dy > 6) { try { t.setPointerCapture(e.pointerId); } catch {} }
+    const d = Math.abs(dx) >= dy ? `translateX(${dx}px)` : `translateY(${dy}px)`;
+    t.style.transform = d;
+    t.style.opacity = String(Math.max(0.2, 1 - Math.max(Math.abs(dx), dy) / 250));
+  });
+  const end = (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    start = null;
+    t.style.transition = '';
+    if (Math.abs(dx) > 70 || dy > 50) {
+      t.style.transform = Math.abs(dx) >= dy ? `translateX(${dx > 0 ? 120 : -120}%)` : 'translateY(150%)';
+      t.style.opacity = '0';
+      setTimeout(hideToast, 180);
+    } else { t.style.transform = ''; t.style.opacity = ''; }
+  };
+  t.addEventListener('pointerup', end);
+  t.addEventListener('pointercancel', end);
 }
 
 function dialog(text, { input, ok = 'OK', cancel = 'Cancel' } = {}) {
@@ -581,6 +615,7 @@ function openDiagram(d) {
 }
 
 function openBoard(fen, meta) {
+  hideToast();   // a "reading this page…" message has done its job once a board is up
   const wasOpen = !$('boardPane').hidden;
   $('boardPane').hidden = false;
   $('divider').hidden = false;
