@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 loader.shouldInterceptRequest(request.url)
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (request.url.host == HOST) return false
+                if (request.url.scheme == "https" && request.url.host == HOST) return false
                 openExternal(request.url)   // Lichess and other web links go to the browser / Lichess app
                 return true
             }
@@ -134,16 +134,20 @@ class MainActivity : ComponentActivity() {
             else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
             else -> null
         }
-        if (uri == null) return false
+        // only content:// from other apps: a file:// URI could point this app at its own private files
+        if (uri == null || uri.scheme != "content") return false
         intentPdf = uri
         intentSerial++
         return true
     }
 
+    // Links leave the app only as ordinary web/mail links; anything else (file:, content:,
+    // intent:, javascript:...) coming from a PDF's link annotations is dropped.
     private fun openExternal(uri: Uri) {
+        if (uri.scheme?.lowercase() !in setOf("https", "http", "mailto")) return
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
+        } catch (_: Exception) {   // no app for it, or the system refused: ignore rather than crash
         }
     }
 
@@ -200,7 +204,7 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun openUrl(url: String) {
             val uri = Uri.parse(url)
-            if (uri.scheme == "https" || uri.scheme == "http") runOnUiThread { openExternal(uri) }
+            runOnUiThread { openExternal(uri) }   // openExternal checks the scheme
         }
 
         @JavascriptInterface

@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0e0e10">
+<!-- Only the app's own files may run. Nothing is fetched from the internet (the Android app has no
+     internet permission either); inline styles are allowed because the layout sets style attributes. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Chess Book Reader</title>
 <link rel="stylesheet" href="vendor/pdfjs/pdf_viewer.css">
 <link rel="stylesheet" href="vendor/chessground.base.css">
