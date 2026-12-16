@@ -77,6 +77,11 @@ button.chip.on, button.icon.on { background: var(--accent-soft); color: var(--ac
 #divider span { width: 36px; height: 4px; border-radius: 2px; background: #3a3a40; }
 #divider.drag span { background: var(--accent); }
 #split.row #divider { flex-basis: 20px; cursor: col-resize; }
+/* a finger is wider than the divider: give it a bigger invisible grip that reaches over the
+   edges of the book and board, otherwise a touch next to the line goes to the board */
+#divider { position: relative; z-index: 5; }
+#divider::before { content: ''; position: absolute; inset: -14px 0; }
+#split.row #divider::before { inset: 0 -22px; }
 #split.row #divider span { width: 4px; height: 44px; }
 #boardPane { flex: 0 0 calc(var(--ratio) * 100%); min-height: 0; min-width: 0; display: flex; flex-direction: column;
   background: var(--bg); overflow: hidden; }

@@ -679,8 +679,27 @@ function applyRatio() {
 window.addEventListener('resize', () => { applyRatio(); applyImmersive(); });
 
 const divider = $('divider');
-divider.addEventListener('pointerdown', (e) => {
-  divider.setPointerCapture(e.pointerId);
+// A touch counts as grabbing the divider if it lands within a finger's width of the line,
+// whatever element the browser gives it to (a fingertip next to a thin line often goes to the
+// board or the page instead).
+function nearDivider(x, y) {
+  if (divider.hidden) return false;
+  const r = divider.getBoundingClientRect();
+  return landscape() ? Math.abs(x - (r.left + r.width / 2)) <= 24 : Math.abs(y - (r.top + r.height / 2)) <= 20;
+}
+// the board listens to touch events: keep those away from it too, so the grab doesn't pick up a piece
+$('split').addEventListener('touchstart', (e) => {
+  const t = e.touches[0];
+  if (e.touches.length === 1 && nearDivider(t.clientX, t.clientY)) e.stopPropagation();
+}, { capture: true, passive: true });
+$('split').addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary || !nearDivider(e.clientX, e.clientY)) return;
+  e.stopPropagation();
+  e.preventDefault();
+  startDividerDrag(e);
+}, true);
+function startDividerDrag(e) {
+  try { divider.setPointerCapture(e.pointerId); } catch {}
   divider.classList.add('drag');
   const rect = $('split').getBoundingClientRect();
   const move = (ev) => {
@@ -698,7 +717,7 @@ divider.addEventListener('pointerdown', (e) => {
   divider.addEventListener('pointermove', move);
   divider.addEventListener('pointerup', up);
   divider.addEventListener('pointercancel', up);
-});
+}
 divider.addEventListener('dblclick', () => { ui.ratio = 0.5; applyRatio(); saveUi(); });
 
 // ---------------------------------------------------------------- back button
