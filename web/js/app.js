@@ -404,7 +404,6 @@ $('pageChip').onclick = async () => {
   if (Number.isNaN(n)) { if (String(v).trim()) toast('Type a page number.'); return; }
   viewer.currentPageNumber = Math.min(book.doc.numPages, Math.max(1, n));   // out of range: first or last page
 };
-$('fitBtn').onclick = () => { viewer.currentScaleValue = 'page-width'; };
 $('backBtn').onclick = () => showLibrary();
 $('boardBtn').onclick = () => openBoard('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', { label: 'Analysis board' });
 
