@@ -50,7 +50,14 @@ export function setupColors(ui, saveUi) {
   const boardList = $('boardThemes');
 
   const slider = $('strength');
-  ui.strength = ui.strength || {};
+  // keep only known modes/themes and intensities that are numbers in 0–1
+  const strengths = {};
+  if (ui.strength && typeof ui.strength === 'object')
+    for (const [k, v] of Object.entries(ui.strength)) if (Number.isFinite(+v) && v !== null && v !== '') strengths[k] = Math.min(1, Math.max(0, +v));
+  ui.strength = strengths;
+  if (!PAGE_MODES.some((m) => m.id === ui.pageMode)) ui.pageMode = 'day';
+  if (!PAGE_MODES.some((m) => m.id === ui.lastDark && m.id !== 'day')) delete ui.lastDark;
+  if (!BOARD_THEMES.some((t) => t.id === ui.boardTheme)) ui.boardTheme = 'minimal';
   const strengthOf = (m) => (ui.strength[m.id] ?? m.def);
   const applyPage = (id) => {
     const m = PAGE_MODES.find((x) => x.id === id) || PAGE_MODES[0];

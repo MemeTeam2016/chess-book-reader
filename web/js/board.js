@@ -226,6 +226,7 @@ export class BoardPane {
   // ---------- opening a position ----------
   // meta: { label, warning, diagramKey }
   load(fen, meta = {}) {
+    this.cancelPromotion?.();
     if (this.editing) this.finishEdit(false, true);
     this.meta = meta;
     let note = meta.warning || '';
@@ -314,10 +315,11 @@ export class BoardPane {
       for (const r of ['q', 'n', 'r', 'b']) {
         const b = el('button', 'cg-wrap cburnett');
         b.append(el('piece', `${color === 'w' ? 'white' : 'black'} ${ROLE[r]}`));
-        b.onclick = (e) => { e.stopPropagation(); box.hidden = true; resolve(r); };
+        b.onclick = (e) => { e.stopPropagation(); box.hidden = true; this.cancelPromotion = null; resolve(r); };
         box.append(b);
       }
-      box.onclick = () => { box.hidden = true; resolve(null); };
+      box.onclick = () => { box.hidden = true; this.cancelPromotion = null; resolve(null); };
+      this.cancelPromotion = box.onclick;
       box.hidden = false;
     });
   }
@@ -428,6 +430,7 @@ export class BoardPane {
   // ---------- editor ----------
   startEdit() {
     this.editing = true;
+    this.fenInputBad = false;
     this.engine.stop();
     const fen = this.cur?.fen || START;
     const [, turn, castle] = fen.split(' ');
@@ -494,8 +497,8 @@ export class BoardPane {
     }
     const fen = this.editorFen();
     const inp = $('.fen-input', this.root);
-    if (document.activeElement !== inp) inp.value = fen;
-    this.editMsg(this.problem(fen));
+    if (document.activeElement !== inp) { inp.value = fen; this.fenInputBad = false; }   // the box shows the board again
+    this.editMsg(this.fenInputBad ? 'That is not a FEN' : this.problem(fen));
   }
 
   // while editing, the status line says what's wrong with the position (if anything)
@@ -518,7 +521,9 @@ export class BoardPane {
 
   applyFenInput(text) {
     const parts = text.trim().split(/\s+/);
-    if (!parts[0] || parts[0].split('/').length !== 8) { this.editMsg('That is not a FEN'); return; }
+    this.fenInputBad = false;
+    if (!parts[0]) { this.syncEditor(); return; }            // cleared: back to the board as it is
+    if (parts[0].split('/').length !== 8) { this.fenInputBad = true; this.editMsg('That is not a FEN'); return; }
     this.cg.set({ fen: parts[0] });
     this.editTurn = parts[1] === 'b' ? 'b' : 'w';
     this.editCastle = parts[2] && parts[2] !== '-' ? parts[2] : '';
@@ -528,6 +533,7 @@ export class BoardPane {
 
   finishEdit(save, quiet) {
     if (save) {
+      if (this.fenInputBad) { this.editMsg('That is not a FEN. Fix it or clear the box.'); return; }
       const fen = this.editorFen();
       const why = this.problem(fen);
       if (why) { this.editMsg(why); return; }
@@ -567,6 +573,7 @@ export class BoardPane {
 
   close() {
     this.isOpen = false;
+    this.cancelPromotion?.();
     if (this.editing) this.finishEdit(false, true);
     this.engine.stop();
   }

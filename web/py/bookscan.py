@@ -56,15 +56,26 @@ def _board_cutouts(crops, syn=None):
 P.square_crops = _square_crops_tagged
 P.board_cutouts = _board_cutouts
 _path = None
-_sizes = []
+_sizes = []      # displayed (rotated) page sizes, what the reader shows
+_rot = []        # per page: matrix from unrotated page space to displayed space, or None
 _boards = []
 
 
 def open_book(path):
-    global _path, _sizes, _boards
-    _path = path
+    """Pages with a /Rotate are scanned upright (an unrotated copy of the book),
+    otherwise their boards would be read sideways; their rects are turned back
+    into the displayed orientation in results()."""
+    global _path, _sizes, _rot, _boards
     doc = P.fitz.open(path)
     _sizes = [(p.rect.width, p.rect.height) for p in doc]
+    _rot = [P.fitz.Matrix(p.rotation_matrix) if p.rotation else None for p in doc]
+    _path = path
+    if any(_rot):
+        for p in doc:
+            if p.rotation:
+                p.set_rotation(0)
+        _path = path.replace('.pdf', '-upright.pdf')
+        doc.save(_path)
     _boards = []
     _cut_cache.clear()
     return json.dumps(_sizes)
@@ -92,6 +103,10 @@ def results():
                 fen, st = alt, P.fen_status(alt)
         w, h = _sizes[b.page - 1]
         x0, y0, x1, y1 = b.pdf_rect
+        m = _rot[b.page - 1]
+        if m is not None:
+            r = P.fitz.Rect(x0, y0, x1, y1) * m
+            x0, y0, x1, y1 = r.x0, r.y0, r.x1, r.y1
         out.append({"page": b.page, "index": b.index,
                     "rect": [x0 / w, y0 / h, x1 / w, y1 / h],
                     "fen": fen, "status": st, "toMove": b.to_move})

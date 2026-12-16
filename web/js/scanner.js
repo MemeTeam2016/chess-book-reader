@@ -13,6 +13,7 @@ export class Scanner {
     this.current = null;      // id being read
     this.progress = new Map(); // id -> last progress message
     this.errors = new Map();   // id -> text
+    this.retried = new Set();  // ids that already had their one automatic retry
     this.worker = null;
   }
 
@@ -29,6 +30,7 @@ export class Scanner {
   add(id) {
     if (this.current !== id && !this.queue.includes(id)) this.queue.push(id);
     this.errors.delete(id);
+    this.retried.delete(id);
     this.next();
   }
 
@@ -68,9 +70,9 @@ export class Scanner {
     if (this.current || !this.queue.length) return;
     const id = this.queue.shift();
     this.current = id;
-    const [blob, meta] = await Promise.all([store.get('files', id), store.get('books', id)]);
+    const [blob, meta, scan] = await Promise.all([store.get('files', id), store.get('books', id), store.get('scans', id)]);
     if (this.current !== id) return;            // changed while loading
-    if (!blob) { this.current = null; return this.next(); }
+    if (!blob || scan?.final) { this.current = null; return this.next(); }   // deleted, or already read
     this.ensureWorker();
     const buf = await blob.arrayBuffer();
     if (this.current !== id) return;
@@ -88,16 +90,22 @@ export class Scanner {
     } else if (m.type === 'results') {
       await store.put('scans', id, { diagrams: m.diagrams, scannedPages: m.scannedPages, final: m.final, at: Date.now() });
       await store.updateBook(id, { diagrams: m.diagrams.length, scanned: m.final });
+      const done = m.final && this.current === id;
+      if (done) { this.current = null; this.progress.delete(id); }   // before telling the app, so the book shows as done
       this.on.onResults?.(id, m);
-      if (m.final && this.current === id) {
-        this.current = null;
-        this.progress.delete(id);
-        this.next();
-      }
+      if (done) this.next();
     } else if (m.type === 'error') {
-      this.errors.set(id, m.text);
-      this.on.onError?.(id, m.text);
-      if (this.current === id) { this.current = null; this.next(); }
+      console.warn('diagram reading failed', id, m.text);
+      this.current = null;
+      if (!this.retried.has(id)) {            // one quiet retry, at the back of the queue
+        this.retried.add(id);
+        this.queue.push(id);
+        this.on.onProgress?.(id, { loading: true, scanned: 0, total: 0, found: 0 });
+      } else {
+        this.errors.set(id, m.text);
+        this.on.onError?.(id, m.text);
+      }
+      this.next();
     }
   }
 }

@@ -17,7 +17,16 @@ const { PDFViewer, EventBus, PDFLinkService } = await import('../vendor/pdfjs/pd
 const $ = (id) => document.getElementById(id);
 const PDFJS = new URL('../vendor/pdfjs/', import.meta.url).href;
 const UI = 'cbr.ui';
-const ui = (() => { try { return { ratio: 0.5, ...JSON.parse(localStorage.getItem(UI) || '{}') }; } catch { return { ratio: 0.5 }; } })();
+// saved UI settings, checked so a damaged or outdated value can never stop the app starting
+const ui = (() => {
+  let v;
+  try { v = JSON.parse(localStorage.getItem(UI) || '{}'); } catch { v = {}; }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) v = {};
+  const r = Number(v.ratio);
+  v.ratio = Number.isFinite(r) ? Math.min(0.8, Math.max(0.25, r)) : 0.5;
+  if (v.resume !== undefined && typeof v.resume !== 'boolean') delete v.resume;
+  return v;
+})();
 const saveUi = () => localStorage.setItem(UI, JSON.stringify(ui));
 const colors = setupColors(ui, saveUi);
 const android = window.AndroidApp || null;
@@ -77,6 +86,7 @@ keepAwake();
 // ---------------------------------------------------------------- library
 async function showLibrary() {
   openSeq++;
+  opening = 0;
   closeBook();
   $('reader').hidden = true;
   $('library').hidden = false;
@@ -139,9 +149,31 @@ function updateLibraryRow(id) {
   el.classList.toggle('active', st.state === 'reading');
 }
 
+// Make sure a file really is a PDF that opens before it goes in the library.
+// Returns an error message, or null if it is fine.
+async function checkPdf(file) {
+  if (!file.size) return 'That file is empty.';
+  const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+  if (!new TextDecoder('latin1').decode(head).includes('%PDF-')) return "That file isn't a PDF.";
+  const task = pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, enableXfa: false,
+    standardFontDataUrl: PDFJS + 'standard_fonts/', wasmUrl: PDFJS + 'wasm/' });
+  try {
+    const doc = await task.promise;
+    if (!doc.numPages) return 'That PDF has no pages.';
+    return null;
+  } catch (e) {
+    if (e?.name === 'PasswordException') return "That PDF is password-protected, so it can't be opened here. Remove the password first (e.g. print it to a new PDF).";
+    return `That PDF looks damaged and can't be opened (${e?.message || e}).`;
+  } finally {
+    task.destroy();
+  }
+}
+
 async function addFile(file) {
   if (!file) return;
   if (file.size > 400 * 1024 * 1024) { toast('That file is too big (over 400 MB).'); return; }
+  const problem = await checkPdf(file);
+  if (problem) { toast(problem, null, 7000); return; }
   try {
     const meta = await store.addBook(file);
     store.persist();
@@ -213,8 +245,13 @@ const scanner = new Scanner({
 });
 
 let openSeq = 0;         // bumped by showLibrary/openBook so a slow open can't land on top of the library
+let opening = 0;         // openSeq of a book still being opened, or 0
 async function openBook(id) {
   const seq = ++openSeq;
+  opening = seq;
+  try { await openBookInner(id, seq); } finally { if (opening === seq) opening = 0; }
+}
+async function openBookInner(id, seq) {
   const meta = await store.get('books', id);
   const blob = await store.get('files', id);
   if (seq !== openSeq) return;
@@ -276,18 +313,30 @@ function closeBook() {
   step(() => { const t = doc.loadingTask?.destroy?.() ?? doc.destroy?.(); t?.catch?.(() => {}); });
 }
 
+// Restore the reading position. pdf.js first lays out unloaded pages at the
+// first page's size; when the real sizes arrive ('pagesloaded') pages that
+// differ by a pixel or two add up, so the position is restored again then,
+// unless the reader has started moving around.
+let restorePos = null;
+const restore = () => {
+  const pos = restorePos;
+  if (!book || !pos?.pageNumber) return;
+  viewer.scrollPageIntoView({
+    pageNumber: pos.pageNumber,
+    destArray: [null, { name: 'XYZ' }, pos.left, pos.top, null],
+    allowNegativeOffset: true,
+  });
+};
 eventBus.on('pagesinit', () => {
   if (!book) return;
   const pos = book.meta.pos;
   viewer.currentScaleValue = pos?.scale || 'page-width';
-  if (pos && pos.pageNumber) {
-    viewer.scrollPageIntoView({
-      pageNumber: pos.pageNumber,
-      destArray: [null, { name: 'XYZ' }, pos.left, pos.top, null],
-      allowNegativeOffset: true,
-    });
-  }
+  restorePos = pos?.pageNumber ? { ...pos } : null;
+  restore();
 });
+eventBus.on('pagesloaded', () => { restore(); restorePos = null; });
+for (const ev of ['touchstart', 'wheel', 'pointerdown', 'keydown'])
+  container.addEventListener(ev, () => { restorePos = null; }, { passive: true });
 
 // ----- reading position
 let saveTimer = null;
@@ -317,8 +366,10 @@ window.addEventListener('pagehide', () => savePosition(true));
 $('pageChip').onclick = async () => {
   if (!book) return;
   const v = await dialog(`Go to page (1–${book.doc.numPages})`, { input: String(viewer.currentPageNumber), ok: 'Go' });
-  const n = parseInt(v, 10);
-  if (n >= 1 && n <= book.doc.numPages) viewer.currentPageNumber = n;
+  if (v === null || !book) return;                       // cancelled, or the book was closed meanwhile
+  const n = parseInt(String(v).trim(), 10);
+  if (Number.isNaN(n)) { if (String(v).trim()) toast('Type a page number.'); return; }
+  viewer.currentPageNumber = Math.min(book.doc.numPages, Math.max(1, n));   // out of range: first or last page
 };
 $('fitBtn').onclick = () => { viewer.currentScaleValue = 'page-width'; };
 $('backBtn').onclick = () => showLibrary();
@@ -601,11 +652,12 @@ window.onAndroidBack = () => {
   if (!$('dialog').hidden) { $('dialog').querySelector('.dlg-cancel').click(); return true; }
   if (colors.close()) return true;
   if (!$('boardPane').hidden) {
-    if (board.editing) board.finishEdit(false);
+    if (board.cancelPromotion) board.cancelPromotion();
+    else if (board.editing) board.finishEdit(false);
     else closeBoard();
     return true;
   }
-  if (!$('reader').hidden) { showLibrary(); return true; }
+  if (!$('reader').hidden || opening) { showLibrary(); return true; }   // also cancels a book still opening
   return false;
 };
 

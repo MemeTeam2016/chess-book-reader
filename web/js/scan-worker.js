@@ -115,12 +115,11 @@ self.onmessage = async (e) => {
       const myGen = ++gen;
       running = false;
       bookId = m.book;
-      if (!py) {
-        post({ type: 'progress', scanned: 0, total: 0, found: 0, loading: true });
-        if (!booting) booting = boot();
-        await booting;
-        if (myGen !== gen) return;   // another book was asked for meanwhile
-      }
+      // wait for the whole start-up, not just for py: boot() sets py before /work and the scripts exist
+      if (!booting) booting = boot().catch((e) => { booting = null; py = null; throw e; });   // a failed start can be retried
+      post({ type: 'progress', scanned: 0, total: 0, found: 0, loading: true });
+      await booting;
+      if (myGen !== gen) return;   // another book was asked for meanwhile
       py.FS.writeFile('/work/book.pdf', new Uint8Array(m.pdf));
       const sizes = JSON.parse(py.runPython("bookscan.open_book('/work/book.pdf')"));
       total = sizes.length;
@@ -133,7 +132,10 @@ self.onmessage = async (e) => {
       await loop();
     }
   } catch (err) {
-    const msg = String((err && err.message) || err);
+    if (m.type === 'open' && m.book !== bookId) return;   // a book we have already moved away from
+    // Pyodide's FS errors are plain objects: dig out something readable
+    const msg = typeof err === 'string' ? err
+      : err?.message || (err?.errno !== undefined ? `file system error ${err.errno}${err.name ? ' (' + err.name + ')' : ''}` : JSON.stringify(err) || String(err));
     post({ type: 'error', text: /memory|alloc/i.test(msg)
       ? 'Ran out of memory reading the diagrams in this book.'
       : msg.split('\n').filter(Boolean).slice(-1)[0] });
