@@ -97,10 +97,19 @@ class ScanService : Service() {
                 Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+            val heading = if (percent >= 0) "Reading diagrams · $percent%" else "Reading diagrams"
+            // on the lock screen: progress only, not which book is being read
+            val public = Notification.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle(heading)
+                .setProgress(100, percent.coerceAtLeast(0), percent < 0)
+                .build()
             return Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle(if (percent >= 0) "Reading diagrams · $percent%" else "Reading diagrams")
+                .setContentTitle(heading)
                 .setContentText(title)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(public)
                 .setProgress(100, percent.coerceAtLeast(0), percent < 0)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
