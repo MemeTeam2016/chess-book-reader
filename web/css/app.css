@@ -87,6 +87,29 @@ button.chip.on, button.icon.on { background: var(--accent-soft); color: var(--ac
   background: var(--bg); overflow: hidden; }
 #split.row #boardPane { flex-basis: calc(var(--ratio) * 100%); }
 
+/* search: the bar sits above the pages (pushing them down, so it never hides a match) */
+#findBar { position: absolute; top: 0; left: 0; right: 0; height: 48px; z-index: 25; display: flex; align-items: center; gap: 2px;
+  padding: 4px 4px 4px 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
+#findInput { flex: 1 1 120px; min-width: 64px; height: 36px; font: inherit; font-size: 15px; color: var(--text); background: var(--panel2);
+  border: 1px solid transparent; border-radius: 10px; padding: 0 12px; outline: none; }
+#findInput:focus { border-color: var(--accent); }
+#findInput::placeholder { color: var(--muted); }
+#findInput:disabled { background: transparent; padding-left: 4px; }
+#findCount { font-size: 12px; white-space: nowrap; padding: 0 6px; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+/* a narrow book pane (board open beside it): smaller buttons so the box keeps its room */
+#pdfPane { container-type: inline-size; }
+@container (max-width: 380px) {
+  #findBar { padding-left: 4px; gap: 0; }
+  #findBar button.icon { width: 32px; min-width: 32px; }
+  #findCount { font-size: 11px; padding: 0 3px; }
+  #findInput { padding: 0 8px; font-size: 14px; }
+}
+#pdfPane.finding #pdfContainer { top: 48px; }
+/* the page's text sits invisibly over it for search; it must not catch taps or selection */
+.pdfViewer .textLayer { pointer-events: none; }
+.pdfViewer .textLayer .highlight { --highlight-bg-color: rgba(102, 128, 240, 0.35); }
+.pdfViewer .textLayer .highlight.selected { --highlight-selected-bg-color: rgba(255, 176, 32, 0.6); scroll-margin-top: 30vh; }
+
 .diag-mark { position: absolute; border: 1.5px solid var(--mark); border-radius: 4px; pointer-events: none; z-index: 5; }
 .diag-mark.doubt { border-color: rgba(224, 164, 58, 0.6); border-style: dashed; }
 .diag-flash { position: absolute; z-index: 6; pointer-events: none; border-radius: 3px;

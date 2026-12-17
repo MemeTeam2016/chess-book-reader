@@ -29,8 +29,9 @@ no technical knowledge needed.**
   Black's side round (⟳ 180°), or paste a FEN. Corrections are saved for that diagram.
 - **Lichess ↗** opens the current position on the Lichess analysis board, where the engine
   starts off (the same link as the Woodpecker trainer).
+- **Search** the book's text (🔍): all matches highlighted, with next/previous and a count. Scanned books without a text layer can't be searched; the box says so.
 - **Screen stays on** while the app is open.
-- Android back: closes the editor, then the board, then the book.
+- Android back: closes the search bar, then the editor, then the board, then the book.
 
 ## Layout
 ```

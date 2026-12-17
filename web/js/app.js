@@ -12,7 +12,7 @@ paintIcons();
 
 globalThis.pdfjsLib = pdfjsLib;
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./pdf-worker.mjs', import.meta.url).href;
-const { PDFViewer, EventBus, PDFLinkService } = await import('../vendor/pdfjs/pdf_viewer.mjs');
+const { PDFViewer, EventBus, PDFLinkService, PDFFindController, FindState } = await import('../vendor/pdfjs/pdf_viewer.mjs');
 
 const $ = (id) => document.getElementById(id);
 const PDFJS = new URL('../vendor/pdfjs/', import.meta.url).href;
@@ -247,13 +247,15 @@ window.onAndroidIntent = takeIntentPdf;
 const eventBus = new EventBus();
 const linkService = new PDFLinkService({ eventBus });
 const container = $('pdfContainer');
+const findController = new PDFFindController({ linkService, eventBus });
 const viewer = new PDFViewer({
   container,
   viewer: $('pdfViewer'),
   eventBus,
   linkService,
+  findController,
   removePageBorders: true,
-  textLayerMode: 0,
+  textLayerMode: 1,      // invisible text over each page, for search
   annotationMode: pdfjsLib.AnnotationMode.ENABLE,
   maxCanvasPixels: 2 ** 25,
   imageResourcesPath: PDFJS + 'images/',
@@ -377,6 +379,7 @@ function closeBook() {
   step(() => savePosition(true));
   step(() => closeBoard());
   pendingTap = null;
+  step(() => closeFind());
   book = null;
   step(() => scanner.watch(null));
   step(() => viewer.setDocument(null));
@@ -762,11 +765,92 @@ function startDividerDrag(e) {
 }
 divider.addEventListener('dblclick', () => { ui.ratio = 0.5; applyRatio(); saveUi(); });
 
+// ---------------------------------------------------------------- search the text
+// pdf.js's own find engine: it reads each page's text, highlights every match
+// and scrolls to the current one. Books that are only scanned pictures have no text.
+let findTimer = null, lastQuery = '';
+// again = next/previous match (a changed query starts a new search instead)
+function find(again, previous = false) {
+  clearTimeout(findTimer);
+  const query = $('findInput').value;
+  const fresh = query !== lastQuery;
+  lastQuery = query;
+  if (!query.trim()) { eventBus.dispatch('findbarclose', { source: null }); $('findCount').textContent = ''; return; }
+  eventBus.dispatch('find', { source: null, type: again && !fresh ? 'again' : '', query, caseSensitive: false,
+    entireWord: false, highlightAll: true, findPrevious: previous, matchDiacritics: false });
+}
+// does the book have any text at all? (checks a dozen pages spread through it)
+function bookHasText(b) {
+  b.textCheck ??= (async () => {
+    const n = b.doc.numPages, picks = new Set();
+    for (let i = 0; i < Math.min(n, 12); i++) picks.add(1 + Math.floor(i * n / Math.min(n, 12)));
+    for (const p of picks) {
+      try {
+        const tc = await (await b.doc.getPage(p)).getTextContent();
+        if (tc.items.some((it) => it.str?.trim())) return (b.hasText = true);
+      } catch {}
+    }
+    return (b.hasText = false);
+  })();
+  return b.textCheck;
+}
+// a scanned book: the box says so instead of taking a search
+function setNoText(on) {
+  const inp = $('findInput');
+  inp.disabled = on;
+  inp.placeholder = on ? 'Scanned pages: no text to search' : 'Search this book';
+  if (on) { $('findCount').textContent = ''; inp.dataset.kept = inp.value; inp.value = ''; }
+  else if (inp.dataset.kept !== undefined) { if (!inp.value) inp.value = inp.dataset.kept; delete inp.dataset.kept; }
+  $('findPrev').disabled = $('findNext').disabled = on;
+}
+function openFind() {
+  if (!book) return;
+  setBar(false);
+  $('findBar').hidden = false;
+  $('pdfPane').classList.add('finding');
+  const inp = $('findInput');
+  const b = book;
+  setNoText(b.hasText === false);
+  if (b.hasText === false) return;
+  inp.focus();
+  inp.select();
+  bookHasText(b).then((has) => { if (!has && book === b && !$('findBar').hidden) { inp.blur(); setNoText(true); } });
+}
+function closeFind() {
+  if ($('findBar').hidden) return;
+  clearTimeout(findTimer);
+  $('findBar').hidden = true;
+  $('pdfPane').classList.remove('finding');
+  $('findInput').blur();
+  lastQuery = '';
+  eventBus.dispatch('findbarclose', { source: null });
+}
+function showCount({ current, total } = {}, state) {
+  const el = $('findCount');
+  if (!$('findInput').value.trim()) { el.textContent = ''; return; }
+  if (state === FindState.NOT_FOUND) el.textContent = 'No matches';
+  else if (total) el.textContent = `${current || '–'}/${total}${state === FindState.PENDING ? '…' : ''}`;
+  else if (state === FindState.PENDING) el.textContent = 'Searching…';
+}
+let findState = null;
+eventBus.on('updatefindcontrolstate', (e) => { findState = e.state; showCount(e.matchesCount, e.state); });
+eventBus.on('updatefindmatchescount', (e) => showCount(e.matchesCount, findState));
+$('findBtn').onclick = () => ($('findBar').hidden ? openFind() : closeFind());
+$('findClose').onclick = closeFind;
+$('findInput').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(() => find(false), 350); });
+$('findInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); find(true, e.shiftKey); }
+  else if (e.key === 'Escape') closeFind();
+});
+$('findNext').onclick = () => find(true, false);
+$('findPrev').onclick = () => find(true, true);
+
 // ---------------------------------------------------------------- back button
 // The Android app calls this for the system back gesture; false = leave the app.
 window.onAndroidBack = () => {
   if (!$('dialog').hidden) { $('dialog').querySelector('.dlg-cancel').click(); return true; }
   if (colors.close()) return true;
+  if (!$('findBar').hidden) { closeFind(); return true; }
   if (!$('boardPane').hidden) {
     if (board.cancelPromotion) board.cancelPromotion();
     else if (board.editing) board.finishEdit(false);

@@ -34,11 +34,19 @@
       <div id="bookTitle" class="title"></div>
       <button class="chip" id="scanChip" title="Diagram reading progress"></button>
       <button class="chip" id="pageChip" title="Go to page"></button>
+      <button class="icon" id="findBtn" title="Search the text" aria-label="Search" data-icon="search"></button>
       <button class="icon" id="colorBtn" title="Page and board colours" aria-label="Colours" data-icon="contrast"></button>
       <button class="icon" id="boardBtn" title="Open an empty analysis board" aria-label="Analysis board" data-icon="board"></button>
     </header>
     <div id="split">
       <div id="pdfPane">
+        <div id="findBar" hidden>
+          <input id="findInput" type="search" enterkeyhint="search" placeholder="Search this book" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <span id="findCount" class="muted"></span>
+          <button class="icon" id="findPrev" aria-label="Previous match" data-icon="up"></button>
+          <button class="icon" id="findNext" aria-label="Next match" data-icon="down"></button>
+          <button class="icon" id="findClose" aria-label="Close search" data-icon="close"></button>
+        </div>
         <div id="pdfContainer"><div id="pdfViewer" class="pdfViewer"></div></div>
         <div id="toast" hidden></div>
       </div>

@@ -92,6 +92,7 @@ means the app thinks it may have misread that diagram (you can fix it, see Part 
 
 - **Scroll** up and down to turn pages. **Pinch** to zoom in or out.
 - The **page number** chip at the top (e.g. *12/240*) lets you jump to any page.
+- The **magnifying glass** searches the book's text. Type a word or phrase; every match is highlighted and the current one is orange. Use the **⌃ ⌄** arrows (or the keyboard's search key) to go through them, and **×** to close. Books that are only scanned pictures of pages have no text to search, and the search box says so.
 - The app remembers your page and zoom for every book.
 - The **screen stays on** while the app is open, so it won't go dark while you're thinking.
 - The **back arrow** (top left, or your phone's back gesture) takes you to your library.
