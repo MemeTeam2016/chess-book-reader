@@ -510,6 +510,7 @@ let singleTapTimer = null, barTimer = null;
 const immersive = () => window.innerWidth > window.innerHeight;
 function setBar(show) {
   clearTimeout(barTimer);
+  if (show) $('reader').style.setProperty('--bar-h', $('reader').querySelector('.topbar').offsetHeight + 'px');
   $('reader').classList.toggle('show-bar', show);
   if (show) barTimer = setTimeout(() => setBar(false), 4000);
 }
@@ -814,6 +815,7 @@ function openFind() {
   if (b.hasText === false) return;
   inp.focus();
   inp.select();
+  $('findCount').textContent = '';         // the last word stays, selected: type over it, or Enter to search it again
   bookHasText(b).then((has) => { if (!has && book === b && !$('findBar').hidden) { inp.blur(); setNoText(true); } });
 }
 function closeFind() {

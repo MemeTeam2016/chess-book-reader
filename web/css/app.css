@@ -105,6 +105,9 @@ button.chip.on, button.icon.on { background: var(--accent-soft); color: var(--ac
   #findInput { padding: 0 8px; font-size: 14px; }
 }
 #pdfPane.finding #pdfContainer { top: 48px; }
+/* landscape: when the top bar slides down over the page, the search bar moves down with it */
+#reader.immersive #findBar { transition: transform .2s ease; }
+#reader.immersive.show-bar #findBar { transform: translateY(var(--bar-h, 53px)); }
 /* the page's text sits invisibly over it for search; it must not catch taps or selection */
 .pdfViewer .textLayer { pointer-events: none; }
 .pdfViewer .textLayer .highlight { --highlight-bg-color: rgba(102, 128, 240, 0.35); }
