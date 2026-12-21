@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e0e10">
+<!-- Only the app's own files may run, and nothing may be sent to or fetched from another site (the
+     Android app has no internet permission either); inline styles are allowed because the layout sets style attributes. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Chess Book Reader</title>
+<meta name="description" content="Open a chess book PDF and play through its diagrams: click one and it opens on an analysis board with Stockfish. Your PDF stays on your device.">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="vendor/pdfjs/pdf_viewer.css">
+<link rel="stylesheet" href="vendor/chessground.base.css">
+<link rel="stylesheet" href="vendor/chessground.brown.css">
+<link rel="stylesheet" href="vendor/chessground.cburnett.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <!-- library -->
+  <section id="library" class="view">
+    <a id="codeLink" class="web-only" href="https://github.com/MemeTeam2016/chess-book-reader" target="_blank" rel="noopener">Source code and licences</a>
+    <header class="topbar">
+      <h1>Chess Books</h1>
+      <label class="btn primary" for="fileInput"><span data-icon="plus"></span>Add book</label>
+      <input id="fileInput" type="file" accept="application/pdf,.pdf" hidden>
+    </header>
+    <ul id="bookList"></ul>
+    <p id="emptyLib" class="muted center" hidden>No books yet. Tap <b>Add book</b> to open a PDF.<br>
+      Double-tap a diagram while reading to open it on the board.</p>
+    <label id="dropZone" class="web-only" for="fileInput">
+      <span data-icon="board"></span>
+      <b>Drop a chess book PDF here, or click to choose one</b>
+      <span class="muted">Its diagrams become boards you can play on, with Stockfish and a link to Lichess.<br>
+        The PDF is never uploaded: everything runs in this browser and is kept here for next time.</span>
+    </label>
+    <footer id="libraryTools" hidden>
+      <button id="backupBtn"><span data-icon="save"></span>Back up</button>
+      <button id="restoreBtn"><span data-icon="restore"></span>Restore</button>
+    </footer>
+  </section>
+
+  <!-- reader -->
+  <section id="reader" class="view" hidden>
+    <header class="topbar slim">
+      <button class="icon" id="backBtn" aria-label="Library" data-icon="back"></button>
+      <div id="bookTitle" class="title"></div>
+      <button class="chip" id="scanChip" title="Diagram reading progress"></button>
+      <button class="chip" id="pageChip" title="Go to page"></button>
+      <span class="zoom web-only">
+        <button class="icon" id="zoomOut" title="Zoom out" aria-label="Zoom out" data-icon="minus"></button>
+        <button class="chip" id="zoomChip" title="Fit the page width"></button>
+        <button class="icon" id="zoomIn" title="Zoom in" aria-label="Zoom in" data-icon="plus"></button>
+      </span>
+      <button class="icon" id="findBtn" title="Search the text" aria-label="Search" data-icon="search"></button>
+      <button class="icon" id="colorBtn" title="Page and board colours" aria-label="Colours" data-icon="contrast"></button>
+      <button class="icon" id="swapBtn" title="Swap the book and the board (S)" aria-label="Swap the book and the board" data-icon="swap" hidden></button>
+      <button class="icon" id="boardBtn" title="Open an empty analysis board" aria-label="Analysis board" data-icon="board"></button>
+    </header>
+    <div id="split">
+      <div id="pdfPane">
+        <div id="findBar" hidden>
+          <input id="findInput" type="search" enterkeyhint="search" placeholder="Search this book" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <span id="findCount" class="muted"></span>
+          <button class="icon" id="findPrev" aria-label="Previous match" data-icon="up"></button>
+          <button class="icon" id="findNext" aria-label="Next match" data-icon="down"></button>
+          <button class="icon" id="findClose" aria-label="Close search" data-icon="close"></button>
+        </div>
+        <div id="pdfContainer"><div id="pdfViewer" class="pdfViewer"></div></div>
+        <div id="toast" hidden></div>
+      </div>
+      <div id="divider" hidden><span></span></div>
+      <section id="boardPane" hidden></section>
+    </div>
+  </section>
+
+  <div id="colorMenu" hidden>
+    <div class="color-panel">
+      <div class="color-head">
+        <b>Colours</b>
+        <button id="quickSwitch" class="chip" title="Flip between Day and the last other mode">Quick switch</button>
+        <button id="colorDone" class="icon" aria-label="Close" data-icon="close"></button>
+      </div>
+      <div class="color-label">Pages</div>
+      <div id="pageModes"></div>
+      <div class="strength">
+        <label for="strength">Intensity <span id="strengthMode"></span></label>
+        <input id="strength" type="range" min="0" max="100" step="1">
+        <output id="strengthVal"></output>
+      </div>
+      <div class="color-label">Board</div>
+      <div id="boardThemes"></div>
+    </div>
+  </div>
+
+  <div id="dialog" hidden>
+    <div class="dlg">
+      <p class="dlg-text"></p>
+      <input class="dlg-input" hidden>
+      <div class="dlg-buttons"><button class="dlg-cancel">Cancel</button><button class="dlg-ok primary">OK</button></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
