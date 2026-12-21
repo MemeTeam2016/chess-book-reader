@@ -186,6 +186,20 @@ export class BoardPane {
       const act = b.dataset.act;
       if (act) this.action(act);
     });
+    // the mouse wheel over the board steps through the moves: down = forward, up = back
+    let turned = 0, turnedAt = 0;
+    $('.bp-main', this.root).addEventListener('wheel', (e) => {
+      if (e.ctrlKey || e.metaKey || !e.deltaY) return;
+      e.preventDefault();
+      if (this.editing || this.cancelPromotion || !this.cur) return;
+      const d = e.deltaMode ? e.deltaY * 40 : e.deltaY;        // some browsers count lines, not pixels
+      if (e.timeStamp - turnedAt > 250 || d * turned < 0) turned = 0;
+      turnedAt = e.timeStamp;
+      turned += d;
+      if (Math.abs(turned) < 50) return;                       // a touchpad sends many small steps
+      this.action(turned > 0 ? 'next' : 'prev');
+      turned = 0;
+    }, { passive: false });
     $('.fen-input', this.root).addEventListener('change', (e) => this.applyFenInput(e.target.value));
     this.setEngineButton();
   }
@@ -204,8 +218,8 @@ export class BoardPane {
       case 'lichess': return this.openLichess();
       case 'first': return this.goto(this.root_);
       case 'prev': return this.cur.parent && this.goto(this.cur.parent);
-      case 'next': return this.cur.children[0] && this.goto(this.cur.children[0]);
-      case 'last': { let n = this.cur; while (n.children[0]) n = n.children[0]; return this.goto(n); }
+      case 'next': return this.cur.children[0] && this.goto(this.cur.last || this.cur.children[0]);
+      case 'last': { let n = this.cur; while (n.children[0]) n = n.last || n.children[0]; return this.goto(n); }
       case 'reset': return this.load(this.root_.fen, this.meta);
       case 'rotate': {
         const fen = this.editorFen();
@@ -262,6 +276,8 @@ export class BoardPane {
   // ---------- playing moves ----------
   redraw() {
     const n = this.cur;
+    // stepping forward follows the line last looked at, which may be a variation
+    for (let m = n; m.parent; m = m.parent) m.parent.last = m;
     const chess = new Chess(n.fen);
     const turn = chess.turn() === 'w' ? 'white' : 'black';
     this.cg.set({
@@ -566,6 +582,7 @@ export class BoardPane {
 
   // ---------- show / hide / size ----------
   open(fen, meta) {
+    this.engineOff();      // also when going straight from one diagram to another
     this.isOpen = true;
     this.orientation = meta.orientation || 'white';
     this.load(fen, meta);
@@ -576,8 +593,12 @@ export class BoardPane {
     this.isOpen = false;
     this.cancelPromotion?.();
     if (this.editing) this.finishEdit(false, true);
-    this.engine.stop();
-    // the next diagram opens with Stockfish off
+    this.engineOff();
+  }
+
+  // every diagram opens with Stockfish off
+  engineOff() {
+    this.engine.quit();
     if (this.prefs.engine) {
       this.prefs.engine = false;
       localStorage.setItem(PREF, JSON.stringify(this.prefs));

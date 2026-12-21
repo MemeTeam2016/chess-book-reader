@@ -12,7 +12,7 @@ the page and click its diagrams. The PDF is never uploaded: the diagram reader a
 browser, and books are kept in that browser's storage (clearing its site data removes them; there is no
 backup button there yet). The first book downloads the diagram reader, about 45 MB.
 
-With a mouse, one click opens a diagram. Keys: ← → step through moves (or turn pages with no board
+With a mouse, one click opens a diagram, and the wheel over the board steps through your moves. Keys: ← → step through moves (or turn pages with no board
 open), Home/End first/last move, F flips the board, Esc closes it, Ctrl +/− or Ctrl + wheel zooms, Ctrl+F searches.
 
 ## Features
@@ -30,7 +30,7 @@ open), Home/End first/last move, F flips the board, Esc closes it, Ctrl +/− or
   stays square. In landscape they sit side by side.
 - **Analysis board** (chessground + chess.js): play moves; side lines are kept as variations;
   ⏮ ◀ ▶ ⏭ to step through; ⟲ goes back to the diagram.
-- **Stockfish 19 lite** (single-threaded WebAssembly): the *SF* chip toggles it. It shows an
+- **Stockfish 19 lite** (single-threaded WebAssembly): the *SF* chip toggles it, and every diagram opens with it off. It shows an
   eval bar and the top three lines; tap a line to play its first move. It searches to depth 24
   and then stops, to save battery.
 - **Board editor** (✎) for misread diagrams. Pick a piece (or 🗑) and tap squares, or drag
