@@ -13,7 +13,7 @@ browser, and books are kept in that browser's storage (clearing its site data re
 backup button there yet). The first book downloads the diagram reader, about 45 MB.
 
 With a mouse, one click opens a diagram, and the wheel over the board steps through your moves. Keys: ← → step through moves (or turn pages with no board
-open), Home/End first/last move, F flips the board, Esc closes it, Ctrl +/− or Ctrl + wheel zooms, Ctrl+F searches.
+open), Home/End first/last move, F flips the board, S swaps the book and the board, Esc closes it, Ctrl +/− or Ctrl + wheel zooms, Ctrl+F searches.
 
 ## Features
 - **Library** of your PDFs, each remembering where you were: page, scroll position and zoom.
@@ -27,7 +27,7 @@ open), Home/End first/last move, F flips the board, Esc closes it, Ctrl +/− or
   readings that look wrong. The ♞ chip shows progress.
 - **Double-tap a diagram** to open it on the board. The PDF and the board share the screen
   half and half. Drag the bar between them to resize (double-click it to reset). The board
-  stays square. In landscape they sit side by side.
+  stays square. In landscape they sit side by side. The ⇄ button swaps their places.
 - **Analysis board** (chessground + chess.js): play moves; side lines are kept as variations;
   ⏮ ◀ ▶ ⏭ to step through; ⟲ goes back to the diagram.
 - **Stockfish 19 lite** (single-threaded WebAssembly): the *SF* chip toggles it, and every diagram opens with it off. It shows an

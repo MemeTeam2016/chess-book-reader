@@ -821,6 +821,7 @@ function openBoard(fen, meta) {
   const wasOpen = !$('boardPane').hidden;
   $('boardPane').hidden = false;
   $('divider').hidden = false;
+  $('swapBtn').hidden = false;
   applyRatio();
   board.open(fen, meta);
   if (meta.edit) board.startEdit();
@@ -832,6 +833,7 @@ function closeBoard() {
   board.close();
   $('boardPane').hidden = true;
   $('divider').hidden = true;
+  $('swapBtn').hidden = true;
 }
 
 // keep the diagram (and the text after it) in view above the board
@@ -856,8 +858,16 @@ function applyRatio() {
   const r = Math.min(0.8, Math.max(0.25, ui.ratio));
   $('split').style.setProperty('--ratio', r);
   $('split').classList.toggle('row', landscape());
+  $('split').classList.toggle('swap', ui.swap === true);     // board first: left, or on top
 }
 window.addEventListener('resize', () => { applyRatio(); applyImmersive(); });
+
+function swapSides() {
+  ui.swap = ui.swap !== true;
+  saveUi();
+  applyRatio();
+}
+$('swapBtn').onclick = swapSides;
 
 const divider = $('divider');
 // A touch counts as grabbing the divider if it lands within a finger's width of the line,
@@ -885,7 +895,8 @@ function startDividerDrag(e) {
   divider.classList.add('drag');
   const rect = $('split').getBoundingClientRect();
   const move = (ev) => {
-    ui.ratio = landscape() ? (rect.right - ev.clientX) / rect.width : (rect.bottom - ev.clientY) / rect.height;
+    const r = landscape() ? (rect.right - ev.clientX) / rect.width : (rect.bottom - ev.clientY) / rect.height;
+    ui.ratio = ui.swap === true ? 1 - r : r;
     applyRatio();
   };
   const up = () => {
@@ -1002,6 +1013,7 @@ document.addEventListener('keydown', (e) => {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const act = boardUp && !board.editing ? { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last', f: 'flip' }[key] : null;
   if (act) { e.preventDefault(); board.action(act); return; }
+  if (boardUp && key === 's') { swapSides(); return; }
   const h = container.clientHeight * 0.9;
   const scroll = { ArrowUp: -60, ArrowDown: 60, PageUp: -h, PageDown: h }[key] ?? (key === ' ' && !e.target.closest?.('button') ? (e.shiftKey ? -h : h) : 0);
   if (scroll) { e.preventDefault(); restorePos = null; container.scrollBy({ top: scroll }); }
