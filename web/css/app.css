@@ -87,6 +87,8 @@ button.chip.on, button.icon.on { background: var(--accent-soft); color: var(--ac
 #divider { position: relative; z-index: 5; }
 #divider::before { content: ''; position: absolute; inset: -14px 0; }
 #split.row #divider::before { inset: 0 -22px; }
+/* with a mouse it would cover the page's scroll bar */
+@media (pointer: fine) { #divider::before, #split.row #divider::before { inset: 0; } }
 #split.row #divider span { width: 4px; height: 44px; }
 #boardPane { flex: 0 0 calc(var(--ratio) * 100%); min-height: 0; min-width: 0; display: flex; flex-direction: column;
   background: var(--bg); overflow: hidden; }

@@ -874,7 +874,8 @@ $('split').addEventListener('touchstart', (e) => {
   if (e.touches.length === 1 && nearDivider(t.clientX, t.clientY)) e.stopPropagation();
 }, { capture: true, passive: true });
 $('split').addEventListener('pointerdown', (e) => {
-  if (!e.isPrimary || !nearDivider(e.clientX, e.clientY)) return;
+  // a mouse is precise, and the page's scroll bar is right beside the divider: only the divider itself counts
+  if (!e.isPrimary || !(e.pointerType === 'mouse' ? divider.contains(e.target) : nearDivider(e.clientX, e.clientY))) return;
   e.stopPropagation();
   e.preventDefault();
   startDividerDrag(e);
