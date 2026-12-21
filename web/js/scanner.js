@@ -1,6 +1,6 @@
 // Reads the diagrams of every book in the library, one book at a time, in the
 // background, from the moment a book is imported. Results go straight into
-// IndexedDB ('scans'), so a book only ever has to be read once.
+// storage ('scans'), so a book only ever has to be read once.
 //
 // A single scan worker lives for the whole app session: starting Pyodide a
 // second time in the same WebView process can hang.
@@ -88,8 +88,9 @@ export class Scanner {
     if (this.current !== id) return;            // changed while loading
     if (!blob || scan?.final) { this.current = null; return this.next(); }   // deleted, or already read
     this.ensureWorker();
-    const buf = await blob.arrayBuffer();
+    const buf = await blob.arrayBuffer().catch(() => null);
     if (this.current !== id) return;
+    if (!buf) return this.handle({ type: 'error', book: id, text: 'the book could not be read' });
     this.on.onProgress?.(id, this.progress.get(id));
     // readPages/boards: how far an earlier session got, so reading carries on instead of starting over
     const resume = scan?.boards && scan.readPages ? { scannedPages: scan.readPages, boards: scan.boards } : null;

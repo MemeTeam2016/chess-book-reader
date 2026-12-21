@@ -34,6 +34,7 @@ const android = window.AndroidApp || null;
 let toastTimer = null;
 function toast(text, action, ms = 3500) {
   const t = $('toast');
+  placeToast();
   t.textContent = text;
   if (action) {
     const b = document.createElement('button');
@@ -45,6 +46,11 @@ function toast(text, action, ms = 3500) {
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+// messages show over whichever screen is up
+function placeToast() {
+  const home = $('reader').hidden ? $('library') : $('pdfPane');
+  if ($('toast').parentElement !== home) home.append($('toast'));
 }
 function hideToast() { clearTimeout(toastTimer); $('toast').hidden = true; }
 
@@ -123,10 +129,12 @@ async function showLibrary() {
   closeBook();
   $('reader').hidden = true;
   $('library').hidden = false;
+  placeToast();
   const books = (await store.all('books')).sort((a, b) => (b.opened || 0) - (a.opened || 0));
   const list = $('bookList');
   list.textContent = '';
   $('emptyLib').hidden = books.length > 0;
+  $('backupBtn').disabled = !books.length;
   for (const b of books) {
     const li = document.createElement('li');
     li.className = 'book';
@@ -138,7 +146,8 @@ async function showLibrary() {
     const sub = document.createElement('div');
     sub.className = 'book-sub muted';
     const page = b.pos?.pageNumber;
-    sub.textContent = b.pages ? (page ? `page ${page} of ${b.pages}` : `${b.pages} pages`) : 'not opened yet';
+    sub.textContent = !store.hasPdf(b.id) ? 'The PDF is missing. Add it again to carry on where you were.'
+      : b.pages ? (page ? `page ${page} of ${b.pages}` : `${b.pages} pages`) : 'not opened yet';
     const scan = document.createElement('div');
     scan.className = 'book-scan muted';
     scan.dataset.id = b.id;
@@ -204,10 +213,11 @@ async function checkPdf(file) {
   }
 }
 
+const lowSpace = (e) => (e?.name === 'NotReadableError' || /fetch/i.test(e?.message) ? 'it could not be read. Is the phone low on storage space?' : e.message);
 async function addFile(file) {
   if (!file) return;
   if (file.size > 400 * 1024 * 1024) { toast('That file is too big (over 400 MB).'); return; }
-  const problem = await checkPdf(file);
+  const problem = await checkPdf(file).catch((e) => 'Could not add that book: ' + lowSpace(e));
   if (problem) { toast(problem, null, 7000); return; }
   try {
     const meta = await store.addBook(file);
@@ -220,7 +230,7 @@ async function addFile(file) {
         + 'Chess Books from your recent apps until it reaches 100%. (If you do, it carries on next time.)', null, 12000);
     }
   } catch (e) {
-    toast('Could not add that file: ' + e.message);
+    toast('Could not add that book: ' + lowSpace(e), null, 12000);
   }
 }
 $('fileInput').addEventListener('change', (e) => { addFile(e.target.files[0]); e.target.value = ''; });
@@ -234,14 +244,52 @@ async function takeIntentPdf() {
     const { url, name } = JSON.parse(info);
     const res = await fetch(url);
     if (!res.ok) throw new Error(res.status);
-    const blob = await res.blob();
+    const data = await res.arrayBuffer();
     android.doneIntentPdf?.();
-    await addFile(new File([blob], name || 'book.pdf', { type: 'application/pdf' }));
+    await addFile(new File([data], name || 'book.pdf', { type: 'application/pdf' }));
   } catch (e) {
-    toast('Could not open that PDF: ' + e.message);
+    toast('Could not open that PDF: ' + lowSpace(e), null, 12000);
   }
 }
 window.onAndroidIntent = takeIntentPdf;
+
+// ---------------------------------------------------------------- backup and restore (Android)
+$('libraryTools').hidden = !store.usesFiles;
+$('backupBtn').onclick = () => android.backup();
+$('restoreBtn').onclick = () => android.restore();
+const LONG = 30 * 60 * 1000;
+const count = (n) => `${n} book${n === 1 ? '' : 's'}`;
+window.onLibraryBusy = (what) => {
+  toast(what === 'saving' ? 'Saving the backup… Keep the app open.' : 'Opening the backup… Keep the app open.', null, LONG);
+};
+async function libraryEvents() {
+  for (let text; (text = android?.libraryEvent?.());) {
+    const e = JSON.parse(text);
+    if (e.type === 'error') toast(`Your library could not be saved: ${e.error}. Recent changes may be lost when the app closes.`, null, 15000);
+    else if (e.type === 'backup') {
+      if (e.error) toast(`The backup was not saved: ${e.error}.`, null, 10000);
+      else toast(`Backup saved${e.checked ? ' and checked' : " (it couldn't be read back to check it)"}: ${count(e.books)}.`, null, 8000);
+    } else if (e.type === 'restore') {
+      if (e.error) toast(`That backup could not be opened: ${e.error}.`, null, 10000);
+      else await restoreBooks(e);
+    }
+  }
+}
+window.onLibraryEvent = libraryEvents;
+async function restoreBooks({ ids }) {
+  const r = await store.mergeBackup(ids, (id) => scanner.forget(id));
+  for (const id of ids) {
+    if (await store.get('books', id) && store.hasPdf(id) && !(await store.get('scans', id))?.final) scanner.add(id);
+  }
+  reportScan();
+  if (book && ids.includes(book.meta.id)) await openBook(book.meta.id);
+  else if (!$('library').hidden) await showLibrary();
+  const parts = [];
+  if (r.added) parts.push(`${count(r.added)} restored`);
+  if (r.updated) parts.push(`${r.updated} already here`);
+  if (r.failed) parts.push(`${r.failed} could not be restored`);
+  toast(parts.length ? `Backup: ${parts.join(', ')}.` : 'That backup has no books in it.', null, 8000);
+}
 
 // ---------------------------------------------------------------- reader
 const eventBus = new EventBus();
@@ -327,9 +375,13 @@ async function openBookInner(id, seq) {
   const meta = await store.get('books', id);
   const blob = await store.get('files', id);
   if (seq !== openSeq) return;
-  if (!meta || !blob) { toast('That book is missing from storage.'); return showLibrary(); }
+  if (!meta || !blob) {
+    toast(meta ? 'The PDF of this book is missing. Add it again: your place and corrections are kept.' : 'That book is missing from storage.', null, 6000);
+    return showLibrary();
+  }
   closeBook();
   $('library').hidden = true;
+  hideToast();
   $('reader').hidden = false;
   $('bookTitle').textContent = meta.name;
   meta.opened = Date.now();
@@ -866,13 +918,30 @@ window.onAndroidBack = () => {
 // ---------------------------------------------------------------- start
 applyRatio();
 applyImmersive();
+let notMoved = 0;
+try {
+  notMoved = await store.init(() => {
+    if ($('library').hidden) $('library').hidden = false;
+    toast('Moving your library to safer storage… Keep the app open.', null, LONG);
+  });
+  hideToast();
+} catch (e) {
+  // never show an unreadable library as an empty one
+  $('emptyLib').textContent = `Your library could not be read (${e?.message || e}). Nothing has been removed. Close the app and open it again.`;
+  $('emptyLib').hidden = false;
+  $('library').hidden = false;
+  throw e;
+}
 // the most recently opened book is read first (new books count as opened when added)
 const books = (await store.all('books')).sort((a, b) => (b.opened || 0) - (a.opened || 0));
 for (const b of books) {
   const scan = await store.get('scans', b.id);
-  if (!scan?.final) scanner.add(b.id);
+  if (!scan?.final && store.hasPdf(b.id)) scanner.add(b.id);
 }
 await showLibrary();
+if (notMoved > 0) toast(`${count(notMoved)} could not be moved to the new storage. Nothing is lost: free some space and open the app again.`, null, 15000);
+else if (notMoved < 0) toast('The old library could not be read. If books are missing, close the app and open it again.', null, 15000);
+libraryEvents();
 if (android?.takeIntentPdf && android.hasIntentPdf?.()) takeIntentPdf();   // "Open with" from another app
 // otherwise start on the book list; each book still reopens at its saved page
 

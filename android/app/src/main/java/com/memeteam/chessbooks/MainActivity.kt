@@ -45,6 +45,21 @@ class MainActivity : ComponentActivity() {
         fileCallback = null
     }
 
+    private lateinit var library: Library
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) { tellPage("saving"); library.backup(uri) }
+    }
+    private val pickBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { tellPage("opening"); library.openBackup(uri) }
+    }
+
+    private val onLibraryEvent: () -> Unit = {
+        runOnUiThread { web.evaluateJavascript("window.onLibraryEvent && window.onLibraryEvent()", null) }
+    }
+
+    private fun tellPage(state: String) =
+        web.evaluateJavascript("window.onLibraryBusy && window.onLibraryBusy('$state')", null)
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,8 +68,13 @@ class MainActivity : ComponentActivity() {
 
         if (BuildConfigHelper.isDebuggable(this)) WebView.setWebContentsDebuggingEnabled(true)
 
+        library = Library.get(this)
+        library.onEvent = onLibraryEvent
+
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/intent/") { intentPdfResponse() }
+            .addPathHandler("/library/") { path -> libraryResponse("library", path) }
+            .addPathHandler("/restore/") { path -> libraryResponse("restore", path) }
             .addPathHandler("/") { path -> assetResponse(path) }
             .build()
 
@@ -137,6 +157,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         ScanService.stop(this)   // the page doing the scan is going away
+        if (library.onEvent === onLibraryEvent) library.onEvent = null
         super.onDestroy()
     }
 
@@ -186,6 +207,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun launchPicker(f: () -> Unit) = try { f() } catch (_: ActivityNotFoundException) {}
+
     private fun displayName(uri: Uri): String {
         try {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -203,6 +226,15 @@ class MainActivity : ComponentActivity() {
             WebResourceResponse("application/pdf", null, stream)
         } catch (e: Exception) {
             null
+        }
+    }
+
+    private fun libraryResponse(area: String, name: String): WebResourceResponse {
+        val stream = library.open(area, name)
+            ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), null)
+        val pdf = name.endsWith(".pdf")
+        return WebResourceResponse(if (pdf) "application/pdf" else "application/json", if (pdf) null else "utf-8", stream).apply {
+            responseHeaders = mapOf("Cache-Control" to "no-store")
         }
     }
 
@@ -263,6 +295,26 @@ class MainActivity : ComponentActivity() {
             val p = percent.coerceIn(-1, 100)
             runOnUiThread { setScanning(on, t, p) }
         }
+
+        // the library's files: see Library
+        @JavascriptInterface fun libraryList(): String = library.list()
+        @JavascriptInterface fun librarySave(name: String, json: String) = library.save(name, json)
+        @JavascriptInterface fun libraryFlush(): String = library.flush()
+        @JavascriptInterface fun libraryDelete(id: String) = library.delete(id)
+        @JavascriptInterface fun pdfBegin(id: String): String = library.pdfBegin(id)
+        @JavascriptInterface fun pdfChunk(id: String, b64: String): String = library.pdfChunk(id, b64)
+        @JavascriptInterface fun pdfEnd(id: String): String = library.pdfEnd(id)
+        @JavascriptInterface fun libraryEvent(): String? = library.takeEvent()
+        @JavascriptInterface fun adoptPdf(id: String): Boolean = library.adoptPdf(id)
+        @JavascriptInterface fun restoreDone() = library.restoreDone()
+
+        /** ask where to save a backup of the whole library, then save it */
+        @JavascriptInterface
+        fun backup() = runOnUiThread { launchPicker { saveBackup.launch("Chess Books backup ${java.time.LocalDate.now()}.zip") } }
+
+        /** ask for a backup file and open it */
+        @JavascriptInterface
+        fun restore() = runOnUiThread { launchPicker { pickBackup.launch(arrayOf("*/*")) } }
 
         @JavascriptInterface
         fun hasIntentPdf(): Boolean = intentPdf != null

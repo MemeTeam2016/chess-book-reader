@@ -19,6 +19,8 @@ const P = {
   last: '<path d="M17 6v12M7 6l7 6-7 6"/>',
   reset: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/>',
   trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
+  save: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>',
+  restore: '<path d="M12 15V4M8 8l4-4 4 4M5 19h14"/>',
   swap: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
 };
 

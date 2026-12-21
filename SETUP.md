@@ -169,6 +169,20 @@ If the board doesn't match the book, tap the **pencil (✎)** to edit the positi
 - To **remove** a book, tap the **bin icon** next to it in the library and confirm. This deletes the
   app's copy, your place in it and your diagram fixes. Any PDF elsewhere on your phone isn't touched.
 
+### Back up your library
+
+A backup saves everything in one file: your books, reading places, diagrams and fixes. You need one if
+you lose or reset your phone, or uninstall the app.
+
+1. At the bottom of the library, tap **Back up**.
+2. Choose where to keep it (Google Drive is a good place, as it survives losing the phone) and tap **Save**.
+3. Wait for the message *"Backup saved and checked"*.
+
+A backup doesn't update itself, so make a new one now and then.
+
+To get everything back, tap **Restore** and pick the backup file. Books you already have are kept, so it's
+safe to do at any time.
+
 ---
 
 ## Updating the app
@@ -181,7 +195,7 @@ When there's a new version:
 Your books, reading places and fixes are all kept.
 
 > ⚠️ **Don't uninstall the app to update it.** Uninstalling deletes all your books, reading
-> places and diagram fixes from the app.
+> places and diagram fixes from the app. If you have to uninstall it, make a backup first (Part 6).
 
 ---
 
@@ -195,14 +209,17 @@ Your books, reading places and fixes are all kept.
 | The board shows the wrong position | Fix it with the pencil (✎), see Part 5. |
 | A book won't open: "password-protected" | The PDF is locked. Remove the password on a computer first (for example by printing it to a new PDF). |
 | A diagram is never outlined | Some diagrams (very small, unusual styles or photos of pages) can't be read. Open an empty board with the board icon and set the position up with the pencil (✎). |
+| A book says *"The PDF is missing"* | Add the same PDF again. Your place and fixes are still there. |
 | The top bar is gone | You're holding the phone sideways. Tap the page once. |
 
 ---
 
 ## Privacy
 
-The app has no permission to use the internet. Your books never leave your phone.
-The only time anything goes online is when you tap **Lichess ↗**, which opens your web
+The app has no permission to use the internet. Your books never leave your phone, unless you save a backup
+somewhere else yourself. (If Android's own backup to your Google account is on, it may include the app's list
+of books and reading places, but never the books.)
+Otherwise, the only time anything goes online is when you tap **Lichess ↗**, which opens your web
 browser with the board position (no book text, no personal details).
 
 Want to build the app yourself from the source code? See the [README](README.md).

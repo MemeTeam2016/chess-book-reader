@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google's automatic phone backup: never upload the books themselves (they would also be over
+     its size limit). Moving straight to a new phone takes everything. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="books" />
+        <exclude domain="root" path="app_webview" />
+    </cloud-backup>
+    <device-transfer />
+</data-extraction-rules>

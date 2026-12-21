@@ -30,6 +30,8 @@ no technical knowledge needed.**
 - **Lichess ↗** opens the current position on the Lichess analysis board, where the engine
   starts off (the same link as the Woodpecker trainer).
 - **Search** the book's text (🔍): all matches highlighted, with next/previous and a count. Scanned books without a text layer can't be searched; the box says so.
+- **Back up / Restore** (bottom of the library): the whole library in one zip file: PDFs, reading places,
+  diagram scans and corrections. Restoring merges: nothing already in the library is lost.
 - **Screen stays on** while the app is open.
 - Android back: closes the search bar, then the editor, then the board, then the book.
 
@@ -40,10 +42,12 @@ web/            the app (plain ES modules, no build step)
   js/board.js     analysis board, move tree, editor, engine panel, Lichess link
   js/engine.js    Stockfish worker wrapper
   js/scan-worker.js  pdf2fen on Pyodide, scanning pages near you first
-  js/store.js     IndexedDB: books, files, scans, edits
+  js/store.js     books, files, scans, edits: files on Android (Library.kt), IndexedDB in a desktop browser
   py/bookscan.py  thin driver around pdf2fen (caches per-board cut-outs)
   vendor/         third-party files (made by `npm run vendor`)
-android/        WebView wrapper (Kotlin). Serves web/ from assets at https://appassets.androidplatform.net
+android/        WebView wrapper (Kotlin). Library.kt keeps the library as files, not in the WebView's
+                database: the WebView can reset that, and once did, taking every book with it.
+                Serves web/ from assets at https://appassets.androidplatform.net
 tools/          vendor.mjs (copies dependencies), serve.mjs (desktop test server)
 ```
 
