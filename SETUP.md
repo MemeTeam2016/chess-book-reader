@@ -80,8 +80,9 @@ it knows which pieces stand on which squares.
   If you do, it carries on from where it stopped next time you open the app.
 - Books are read one at a time. The others show *"Diagrams: waiting to be read"* until their turn.
   The book you open goes first.
-- At 100% every page has been looked at. The app then takes a little longer to check all the
-  diagrams together, and the book then shows how many diagrams it found. Each book is only read once.
+- After the last page the app checks all the diagrams against each other (*"Checking diagrams"*). In a
+  book with many diagrams this takes a while too. When it's done, the book shows how many diagrams it
+  found. Each book is only read once.
 
 When a diagram has been read, a **green outline** appears around it. An **orange dashed outline**
 means the app thinks it may have misread that diagram (you can fix it, see Part 5).

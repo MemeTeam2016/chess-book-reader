@@ -19,8 +19,8 @@ android {
         applicationId = "com.memeteam.chessbooks"
         minSdk = 31
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.0.9"
+        versionCode = 12
+        versionName = "1.0.10"
     }
 
     buildTypes {

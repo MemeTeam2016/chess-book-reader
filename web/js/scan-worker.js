@@ -10,7 +10,9 @@
 //      { type: 'focus', page, urgent }  urgent = someone is waiting on this page
 //      { type: 'stop' }                 abandon the current book
 //      { type: 'watch', on }            whether the book is open in the reader
-// out: { type: 'progress', book, scanned, total, found, loading? }
+// out: { type: 'progress', book, scanned, total, found, percent, checking?, loading? }
+//        percent covers the whole job: finding the diagrams on every page, then
+//        checking them all together (on a big book that takes nearly as long)
 //      { type: 'results', book, diagrams, scannedPages: [1-based], boards, final }
 //      { type: 'checkpoint', book, scannedPages, boards }   progress worth saving
 //        (boards = where each board was found, so a restart can skip those pages)
@@ -85,6 +87,30 @@ function recognise(final) {
   savedAt = Date.now();
 }
 
+const READING = 60, CUTTING = 25, COMPARING = 14;    // rough share of the time, in %
+const progress = (extra = {}) => post({ type: 'progress', scanned: scanned.length, total, found,
+  percent: Math.floor(READING * scanned.length / total), ...extra });
+
+// every page is read: the last, complete recognition, reporting how far it has got
+async function finish() {
+  const myGen = gen;
+  running = true;
+  post({ type: 'checkpoint', scannedPages: scanned.slice(), boards: geoms.slice() });
+  const bs = py.globals.get('bookscan');
+  bs.prepare(0);
+  for (let done = 0; done < found;) {
+    const now = bs.prepare(8);
+    if (now === done) break;
+    done = now;
+    progress({ checking: true, percent: Math.floor(READING + CUTTING * done / found) });
+    await yieldToMessages();
+    if (myGen !== gen) return;
+  }
+  bs.on_compare = (f) => progress({ checking: true, percent: Math.floor(READING + CUTTING + COMPARING * f) });
+  try { recognise(true); } finally { bs.on_compare = null; }
+  running = false;
+}
+
 async function loop() {
   const myGen = gen;
   running = true;
@@ -96,7 +122,7 @@ async function loop() {
     geoms.push(...g);
     found += g.length;
     for (const p of pages) { todo.delete(p); scanned.push(p + 1); }
-    post({ type: 'progress', scanned: scanned.length, total, found });
+    progress();
     // save progress every few seconds, so closing the app never loses more than that
     if (Date.now() - savedAt > 5000) {
       post({ type: 'checkpoint', scannedPages: scanned.slice(), boards: geoms.slice() });
@@ -119,8 +145,7 @@ async function loop() {
       if (myGen !== gen) return;
     }
   }
-  recognise(true);
-  running = false;
+  await finish();
 }
 
 self.onmessage = async (e) => {
@@ -167,11 +192,11 @@ self.onmessage = async (e) => {
         for (const p of done) { todo.delete(p - 1); scanned.push(p); }
       }
       focus = Math.max(0, Math.min(total - 1, (m.page | 0) - 1));
-      post({ type: 'progress', scanned: scanned.length, total, found });
+      progress();
       // the diagrams recognised last time are already saved and shown: carry straight on with new pages
       // (a page someone double-taps is still recognised at once), next full recognition as the scan grows
       lastRecognisedAt = scanned.length;
-      if (!todo.size) { recognise(true); return; }
+      if (!todo.size) { await finish(); return; }
       await loop();
     }
   } catch (err) {

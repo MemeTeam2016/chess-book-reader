@@ -182,7 +182,7 @@ function updateLibraryRow(id) {
   if (st.state === 'reading') {
     el.textContent = st.waiting ? 'Diagrams: waiting for the other book to pause…'
       : st.loading || !st.total ? 'Reading diagrams: starting…'
-      : `Reading diagrams: ${Math.floor(100 * st.scanned / st.total)}% · ${st.found} found`;
+      : `${st.checking ? 'Checking' : 'Reading'} diagrams: ${st.percent}% · ${st.found} found`;
   } else if (st.state === 'queued') el.textContent = 'Diagrams: waiting to be read';
   else if (st.state === 'error') el.textContent = 'Diagram reading failed';
   else {
@@ -355,7 +355,7 @@ async function reportScan() {
   }
   clearTimeout(scanIdleTimer);
   const p = scanner.progress.get(id);
-  const pct = p && p.total && !p.loading ? Math.floor(100 * p.scanned / p.total) : -1;
+  const pct = p && p.total && !p.loading ? p.percent : -1;
   const name = (await store.get('books', id))?.name || 'Chess book';
   if (scanner.current !== id) return;
   const key = `${id}:${pct}`;
@@ -670,7 +670,7 @@ function updateScanChip() {
   if (book.final) c.textContent = `♞ ${n}`;
   else if (book.scanError) c.textContent = '♞ !';
   else if (book.progress?.loading) c.textContent = '♞ …';
-  else if (book.progress?.total) c.textContent = `♞ ${Math.floor(100 * book.progress.scanned / book.progress.total)}%`;
+  else if (book.progress?.total) c.textContent = `♞ ${book.progress.percent}%`;
   else c.textContent = '♞ …';
   c.title = book.final ? `${n} diagrams found` : 'Reading the diagrams';
 }
@@ -681,6 +681,8 @@ $('scanChip').onclick = () => {
   const p = book.progress;
   toast(p?.waiting ? 'Waiting for the other book to pause its diagram reading. This one starts right after.'
     : p?.loading || !p?.total ? 'Starting the diagram reader…'
+    : p.checking ? `All pages are read. Checking the ${p.found} diagrams against each other (${p.percent}% done). `
+      + "Don't close the app from your recent apps until it reaches 100%."
     : `Reading diagrams: page ${p.scanned} of ${p.total}, ${p.found} found so far. Pages near where you are go first. `
       + "Don't close the app from your recent apps until it reaches 100%.", null, 7000);
 };

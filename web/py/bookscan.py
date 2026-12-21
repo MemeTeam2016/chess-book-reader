@@ -55,6 +55,45 @@ def _board_cutouts(crops, syn=None):
 
 P.square_crops = _square_crops_tagged
 P.board_cutouts = _board_cutouts
+
+
+# Lining up hatched squares tries every small shift of every square. The shifts
+# are whole pixels, so each is just a window on a mirrored-edge copy: the same
+# result as warpAffine, without making a new image each time.
+_orig_shift = P._shift
+_PAD = 8
+_last = (None, None)
+
+
+def _shift(img, dx, dy):
+    global _last
+    if dx != int(dx) or dy != int(dy) or max(abs(dx), abs(dy)) > min(_PAD, *img.shape):
+        return _orig_shift(img, dx, dy)
+    if _last[0] is not img:
+        _last = (img, P.np.pad(img, _PAD, mode='symmetric'))
+    h, w = img.shape
+    y, x = _PAD - int(dy), _PAD - int(dx)
+    return _last[1][y:y + h, x:x + w]
+
+
+P._shift = _shift
+
+# told how far the book-wide comparison has got (0..1), set by the worker
+on_compare = None
+_solved = 0
+_orig_solve = P._solve
+
+
+def _solve(*a, **k):
+    global _solved
+    out = _orig_solve(*a, **k)
+    _solved += 1
+    if on_compare:
+        on_compare(min(1.0, _solved / (P.REFINE_ROUNDS + 2)))
+    return out
+
+
+P._solve = _solve
 _path = None
 _sizes = []      # displayed (rotated) page sizes, what the reader shows
 _rot = []        # per page: matrix from unrotated page space to displayed space, or None
@@ -122,9 +161,30 @@ def restore(geom_json):
     return n
 
 
+_prepared = 0
+_syn = 0
+
+
+def prepare(n):
+    """Make the cut-outs of the next n boards (n = 0: start from the first), so
+    that results() finds them ready. Returns how many boards are done."""
+    global _prepared, _syn
+    if not n:
+        _prepared = _syn = 0
+        _boards.sort(key=lambda b: (b.page, b.index))
+    for b in _boards[_prepared:_prepared + n]:
+        syn = [] if _syn < P.SYN_MAX else None      # as recognise() asks for them
+        P.board_cutouts(P.square_crops(b.img), syn)
+        _syn += len(syn or [])
+        _prepared += 1
+    return _prepared
+
+
 def results():
+    global _solved
     if not _boards:
         return "[]"
+    _solved = 0
     boards = sorted(_boards, key=lambda b: (b.page, b.index))
     P.recognise(boards)
     out = []
