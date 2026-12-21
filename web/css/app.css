@@ -256,3 +256,29 @@ cg-board { background-color: var(--sq-light, #eceef1);
 .theme { flex-direction: column; gap: 4px; padding: 6px 2px; font-size: 11px; background: transparent; border-radius: 12px; }
 .theme i { width: 38px; height: 38px; border-radius: 8px;
   background: repeating-conic-gradient(var(--d) 0 25%, var(--l) 0 50%) 0 0 / 50% 50%; }
+
+/* website (html.web): mouse, keyboard and wide windows. The Android app never shows these parts. */
+html:not(.web) .web-only { display: none !important; }
+.web button:hover:not(:disabled):not(.primary), .web .book:hover { background: var(--hover); }
+.web button.on:hover { background: var(--accent-soft) !important; }
+.web .btn.primary:hover, .web button.primary:hover { filter: brightness(1.1); }
+.web button:focus-visible, .web a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.web .book { cursor: pointer; }
+.web #library { overflow-y: auto; }
+.web #library > * { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; flex-shrink: 0; }
+.web #library > .topbar { padding-top: 28px; }
+.web #library > #bookList { flex: 0 0 auto; overflow: visible; }
+.web #library > #dropZone { order: 1; width: calc(100% - 24px); max-width: 736px; margin-top: 8px; padding: 32px 24px; display: flex; flex-direction: column;
+  align-items: center; gap: 8px; text-align: center; border: 1.5px dashed #3a3a42; border-radius: 16px; cursor: pointer; transition: border-color .15s, background .15s; }
+#dropZone .ico { width: 32px; height: 32px; color: var(--accent); }
+#dropZone .muted { font-size: 13.5px; }
+#dropZone:hover, .dropping #dropZone { border-color: var(--accent); background: var(--accent-soft); }
+.web #library > #codeLink { order: 2; width: auto; padding: 20px 12px; font-size: 13px; color: var(--muted); }
+.web #library #toast { position: fixed; width: calc(100% - 24px); bottom: 20px; }
+.dropping::after { content: 'Drop the PDF to open it'; position: fixed; inset: 10px; z-index: 60; pointer-events: none; display: flex; align-items: center;
+  justify-content: center; font-size: 22px; font-weight: 600; border: 2px dashed var(--accent); border-radius: 18px; background: rgba(14, 14, 16, .82); }
+.web #reader #toast { max-width: 560px; margin: 0 auto; }
+.zoom { display: inline-flex; align-items: center; }
+#zoomChip { min-width: 56px; }
+.diag-mark.hover { border-color: var(--accent); border-width: 2.5px; background: var(--accent-soft); }
+@media (max-width: 640px) { .zoom { display: none; } }   /* a phone pinches instead */

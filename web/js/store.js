@@ -4,7 +4,7 @@
 // - In the Android app, ordinary files (Library.kt). The WebView's own database is
 //   not used, because the WebView can reset it, and with it the whole library.
 //   Records are kept in memory and written to disk on every change.
-// - In a desktop browser (testing), IndexedDB.
+// - In a browser (the website), IndexedDB.
 const android = window.AndroidApp?.libraryList ? window.AndroidApp : null;
 export const usesFiles = !!android;
 

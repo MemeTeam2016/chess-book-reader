@@ -29,6 +29,9 @@ const ui = (() => {
 const saveUi = () => localStorage.setItem(UI, JSON.stringify(ui));
 const colors = setupColors(ui, saveUi);
 const android = window.AndroidApp || null;
+// The same page is also a website (GitHub Pages): there a mouse, a keyboard and a wide window are normal.
+const web = !android;
+document.documentElement.classList.toggle('web', web);
 
 // ---------------------------------------------------------------- helpers
 let toastTimer = null;
@@ -133,7 +136,7 @@ async function showLibrary() {
   const books = (await store.all('books')).sort((a, b) => (b.opened || 0) - (a.opened || 0));
   const list = $('bookList');
   list.textContent = '';
-  $('emptyLib').hidden = books.length > 0;
+  $('emptyLib').hidden = web || books.length > 0;     // (the website's drop box says it all)
   $('backupBtn').disabled = !books.length;
   for (const b of books) {
     const li = document.createElement('li');
@@ -161,7 +164,7 @@ async function showLibrary() {
     del.setAttribute('aria-label', `Remove ${b.name}`);
     del.onclick = async (e) => {
       e.stopPropagation();
-      if (await dialog(`Remove “${b.name}” from the library? Your place, its diagram scan and your corrections go with it. (The PDF file on your phone isn't touched.)`, { ok: 'Remove' })) {
+      if (await dialog(`Remove “${b.name}” from the library? Your place, its diagram scan and your corrections go with it. (The PDF file on your ${web ? 'device' : 'phone'} isn't touched.)`, { ok: 'Remove' })) {
         scanner.forget(b.id);
         reportScan();   // nothing left to read: let Android drop the notification
         await store.deleteBook(b.id);
@@ -213,7 +216,10 @@ async function checkPdf(file) {
   }
 }
 
-const lowSpace = (e) => (e?.name === 'NotReadableError' || /fetch/i.test(e?.message) ? 'it could not be read. Is the phone low on storage space?' : e.message);
+const lowSpace = (e) => (e?.name === 'QuotaExceededError' ? 'there is not enough storage space left for it.'
+  : e?.name === 'NotReadableError' || /fetch/i.test(e?.message) ? `it could not be read. Is the ${web ? 'device' : 'phone'} low on storage space?` : e.message);
+// what to leave open while a book is being read
+const keepOpen = web ? "Keep this tab open until it reaches 100%." : "Don't close the app from your recent apps until it reaches 100%.";
 async function addFile(file) {
   if (!file) return;
   if (file.size > 400 * 1024 * 1024) { toast('That file is too big (over 400 MB).'); return; }
@@ -226,14 +232,34 @@ async function addFile(file) {
     if (!scan?.final) scanner.add(meta.id);
     await openBook(meta.id);
     if (!scan?.final) {
-      toast("Reading this book's diagrams. You can keep reading or switch apps, but don't close "
-        + 'Chess Books from your recent apps until it reaches 100%. (If you do, it carries on next time.)', null, 12000);
+      toast(web ? "Finding this book's diagrams. The first time, the diagram reader has to download (about 45 MB). "
+          + 'You can start reading; keep this tab open until it reaches 100%. (If you close it, it carries on next time.)'
+        : "Reading this book's diagrams. You can keep reading or switch apps, but don't close "
+          + 'Chess Books from your recent apps until it reaches 100%. (If you do, it carries on next time.)', null, 12000);
     }
   } catch (e) {
     toast('Could not add that book: ' + lowSpace(e), null, 12000);
   }
 }
 $('fileInput').addEventListener('change', (e) => { addFile(e.target.files[0]); e.target.value = ''; });
+
+// website: drop PDFs anywhere on the page
+if (web) {
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  let overTimer = null;     // dragover keeps firing while a file is held over the page
+  const over = (on) => {
+    clearTimeout(overTimer);
+    document.body.classList.toggle('dropping', on);
+    if (on) overTimer = setTimeout(() => over(false), 400);
+  };
+  window.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); over(true); } });
+  window.addEventListener('drop', async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    over(false);
+    for (const f of [...e.dataTransfer.files]) await addFile(f);    // the last one stays open
+  });
+}
 
 // PDFs opened from another app ("Open with", or a download)
 async function takeIntentPdf() {
@@ -457,7 +483,8 @@ const restore = () => {
 eventBus.on('pagesinit', () => {
   if (!book) return;
   const pos = book.meta.pos;
-  viewer.currentScaleValue = pos?.scale || 'page-width';
+  // on a wide window 'auto' stops at a readable size instead of filling the whole width
+  viewer.currentScaleValue = pos?.scale || (web ? 'auto' : 'page-width');
   restorePos = pos?.pageNumber ? { ...pos } : null;
   restore();
 });
@@ -524,6 +551,35 @@ new ResizeObserver(() => {
   }, 120);
 }).observe(container);
 
+// ----- zoom buttons and Ctrl + mouse wheel (website)
+eventBus.on('scalechanging', ({ scale }) => { $('zoomChip').textContent = `${Math.round(scale * 100)}%`; });
+// keeps the point (x, y) of the window in place; without one, the middle of the page area
+function zoomBy(f, x, y) {
+  if (!book) return;
+  const r = container.getBoundingClientRect();
+  const s0 = viewer.currentScale, s1 = Math.min(6, Math.max(0.3, s0 * f));
+  const cx = x === undefined ? r.width / 2 : x - r.left, cy = y === undefined ? r.height / 2 : y - r.top;
+  const ox = container.scrollLeft + cx, oy = container.scrollTop + cy;
+  restorePos = null;
+  viewer.currentScale = s1;
+  container.scrollLeft = ox * s1 / s0 - cx;
+  container.scrollTop = oy * s1 / s0 - cy;
+}
+function fitPage() {
+  if (!book) return;
+  const loc = lastLocation;
+  viewer.currentScaleValue = viewer.currentScaleValue === 'page-width' ? 'auto' : 'page-width';
+  if (loc) viewer.scrollPageIntoView({ pageNumber: loc.pageNumber, destArray: [null, { name: 'XYZ' }, loc.left, loc.top, null], allowNegativeOffset: true });
+}
+$('zoomOut').onclick = () => zoomBy(1 / 1.15);
+$('zoomIn').onclick = () => zoomBy(1.15);
+$('zoomChip').onclick = fitPage;
+container.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  zoomBy(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) / 300), e.clientX, e.clientY);
+}, { passive: false });
+
 // ----- pinch to zoom (the page's own zoom is off so double-tap is ours)
 let pinch = null;
 const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
@@ -559,7 +615,9 @@ container.addEventListener('touchend', (e) => {
 // ----- full screen in landscape: the top bar hides; a single tap on the page brings it back
 // (and scrolling or a few seconds without touching it hides it again)
 let singleTapTimer = null, barTimer = null;
-const immersive = () => window.innerWidth > window.innerHeight;
+// (not on a computer, where every window is landscape and the bar isn't in the way)
+const touchScreen = window.matchMedia('(pointer: coarse)');
+const immersive = () => window.innerWidth > window.innerHeight && (!web || touchScreen.matches);
 function setBar(show) {
   clearTimeout(barTimer);
   if (show) $('reader').style.setProperty('--bar-h', $('reader').querySelector('.topbar').offsetHeight + 'px');
@@ -583,6 +641,16 @@ container.addEventListener('pointerup', (e) => {
   if (!down || down.multi || pinch || !e.isPrimary) return;
   if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) { lastTap = null; return; }
   const now = performance.now();
+  // with a mouse one click on a diagram that has been read is enough
+  if (e.pointerType === 'mouse') {
+    if (e.button !== 0) return;
+    const d = mouseDiagram(e.clientX, e.clientY);
+    if (d) {
+      if (!lastTap || now - lastTap.t > 380) openDiagram(d);    // the second click of a double-click changes nothing
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+      return;
+    }
+  }
   if (lastTap && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) {
     lastTap = null;
     clearTimeout(singleTapTimer);
@@ -596,6 +664,20 @@ container.addEventListener('pointerup', (e) => {
 });
 container.addEventListener('pointercancel', () => { down = null; });
 container.addEventListener('dblclick', (e) => e.preventDefault());
+
+function mouseDiagram(x, y) {
+  const pt = book && pointOnPage(x, y);
+  return pt ? diagramAt(pt.page, pt.fx, pt.fy) : null;
+}
+let hovered = null;
+container.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const d = e.buttons ? null : mouseDiagram(e.clientX, e.clientY);
+  if (d === hovered) return;
+  hovered = d;
+  container.style.cursor = d ? 'pointer' : '';
+  container.querySelectorAll('.diag-mark').forEach((m) => m.classList.toggle('hover', !!d && m.diagram === d));
+});
 
 function pointOnPage(x, y) {
   const pageDiv = document.elementFromPoint(x, y)?.closest('.page');
@@ -677,14 +759,12 @@ function updateScanChip() {
 $('scanChip').onclick = () => {
   if (!book) return;
   if (book.scanError) return toast('Diagram reading failed: ' + book.scanError, null, 6000);
-  if (book.final) return toast(`${book.diagrams.length} diagrams found. Double-tap one to open it on the board.`);
+  if (book.final) return toast(`${book.diagrams.length} diagrams found. ${web && !touchScreen.matches ? 'Click' : 'Double-tap'} one to open it on the board.`);
   const p = book.progress;
   toast(p?.waiting ? 'Waiting for the other book to pause its diagram reading. This one starts right after.'
     : p?.loading || !p?.total ? 'Starting the diagram reader…'
-    : p.checking ? `All pages are read. Checking the ${p.found} diagrams against each other (${p.percent}% done). `
-      + "Don't close the app from your recent apps until it reaches 100%."
-    : `Reading diagrams: page ${p.scanned} of ${p.total}, ${p.found} found so far. Pages near where you are go first. `
-      + "Don't close the app from your recent apps until it reaches 100%.", null, 7000);
+    : p.checking ? `All pages are read. Checking the ${p.found} diagrams against each other (${p.percent}% done). ` + keepOpen
+    : `Reading diagrams: page ${p.scanned} of ${p.total}, ${p.found} found so far. Pages near where you are go first. ` + keepOpen, null, 7000);
 };
 
 // little marks on the diagrams that have been read
@@ -696,6 +776,7 @@ function markPage(pv) {
     m.className = 'diag-mark' + (d.status === 'ok' || book.edits.has(keyOf(d)) ? '' : ' doubt');
     const [x0, y0, x1, y1] = d.rect;
     Object.assign(m.style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
+    m.diagram = d;
     pv.div.append(m);
   }
 }
@@ -900,6 +981,35 @@ $('findInput').addEventListener('keydown', (e) => {
 });
 $('findNext').onclick = () => find(true, false);
 $('findPrev').onclick = () => find(true, true);
+
+// ---------------------------------------------------------------- keyboard
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !$('reader').hidden) {
+    const act = { f: openFind, '+': () => zoomBy(1.15), '=': () => zoomBy(1.15), '-': () => zoomBy(1 / 1.15) }[e.key.toLowerCase()];
+    if (act) { e.preventDefault(); act(); }
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
+  if (e.key === 'Escape') {
+    if ($('dialog').hidden && $('colorMenu').hidden && $('findBar').hidden && $('boardPane').hidden) return;   // Escape never leaves the book
+    window.onAndroidBack();
+    return;
+  }
+  if ($('reader').hidden || !$('dialog').hidden || !$('colorMenu').hidden) return;
+  // with a board open, left and right step through its moves; otherwise they turn pages
+  const boardUp = !$('boardPane').hidden;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const act = boardUp && !board.editing ? { ArrowLeft: 'prev', ArrowRight: 'next', Home: 'first', End: 'last', f: 'flip' }[key] : null;
+  if (act) { e.preventDefault(); board.action(act); return; }
+  const h = container.clientHeight * 0.9;
+  const scroll = { ArrowUp: -60, ArrowDown: 60, PageUp: -h, PageDown: h }[key] ?? (key === ' ' && !e.target.closest?.('button') ? (e.shiftKey ? -h : h) : 0);
+  if (scroll) { e.preventDefault(); restorePos = null; container.scrollBy({ top: scroll }); }
+  else if (book && !boardUp && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+    e.preventDefault();
+    restorePos = null;
+    viewer.currentPageNumber = Math.min(book.doc.numPages, Math.max(1, viewer.currentPageNumber + (key === 'ArrowRight' ? 1 : -1)));
+  }
+});
 
 // ---------------------------------------------------------------- back button
 // The Android app calls this for the system back gesture; false = leave the app.

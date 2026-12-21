@@ -6,6 +6,15 @@ diagram and it opens on an analysis board below the page. The text stays readabl
 **New here? The [setup guide](SETUP.md) explains how to install and use the app step by step,
 no technical knowledge needed.**
 
+## Use it in a browser
+**https://memeteam2016.github.io/chess-book-reader/** is the same reader as a website. Drop a PDF on
+the page and click its diagrams. The PDF is never uploaded: the diagram reader and Stockfish run in the
+browser, and books are kept in that browser's storage (clearing its site data removes them; there is no
+backup button there yet). The first book downloads the diagram reader, about 45 MB.
+
+With a mouse, one click opens a diagram. Keys: ← → step through moves (or turn pages with no board
+open), Home/End first/last move, F flips the board, Esc closes it, Ctrl +/− or Ctrl + wheel zooms, Ctrl+F searches.
+
 ## Features
 - **Library** of your PDFs, each remembering where you were: page, scroll position and zoom.
   The app starts on the library; tap a book to carry on where you left off.
@@ -42,14 +51,14 @@ web/            the app (plain ES modules, no build step)
   js/board.js     analysis board, move tree, editor, engine panel, Lichess link
   js/engine.js    Stockfish worker wrapper
   js/scan-worker.js  pdf2fen on Pyodide, scanning pages near you first
-  js/store.js     books, files, scans, edits: files on Android (Library.kt), IndexedDB in a desktop browser
+  js/store.js     books, files, scans, edits: files on Android (Library.kt), IndexedDB in a browser
   py/bookscan.py  thin driver around pdf2fen (keeps, and can save, each board's cut-out pieces)
   py/faster.py    pdf2fen's two slowest parts, done faster with the same results
   vendor/         third-party files (made by `npm run vendor`)
 android/        WebView wrapper (Kotlin). Library.kt keeps the library as files, not in the WebView's
                 database: the WebView can reset that, and once did, taking every book with it.
                 Serves web/ from assets at https://appassets.androidplatform.net
-tools/          vendor.mjs (copies dependencies), serve.mjs (desktop test server)
+tools/          vendor.mjs (copies dependencies), pages.mjs (builds and publishes the website), serve.mjs (desktop test server)
 ```
 
 ## Building
@@ -66,6 +75,7 @@ Install on the phone with `adb install -r app\build\outputs\apk\debug\app-debug.
 copying the APK to the phone and opening it.
 
 Test in a desktop browser with `npm run serve`, then go to http://127.0.0.1:8131/.
+To publish the website, commit, then run `node tools/pages.mjs --push` (it replaces the `gh-pages` branch).
 For debugging, `window.__cbr` exposes the viewer, current book and board.
 
 ## Open-source parts

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "vendor": "node tools/vendor.mjs",
+    "pages": "node tools/pages.mjs",
     "serve": "node tools/serve.mjs",
     "test": "node --test test/"
   },
