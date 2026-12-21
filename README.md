@@ -43,7 +43,8 @@ web/            the app (plain ES modules, no build step)
   js/engine.js    Stockfish worker wrapper
   js/scan-worker.js  pdf2fen on Pyodide, scanning pages near you first
   js/store.js     books, files, scans, edits: files on Android (Library.kt), IndexedDB in a desktop browser
-  py/bookscan.py  thin driver around pdf2fen (caches per-board cut-outs)
+  py/bookscan.py  thin driver around pdf2fen (keeps, and can save, each board's cut-out pieces)
+  py/faster.py    pdf2fen's two slowest parts, done faster with the same results
   vendor/         third-party files (made by `npm run vendor`)
 android/        WebView wrapper (Kotlin). Library.kt keeps the library as files, not in the WebView's
                 database: the WebView can reset that, and once did, taking every book with it.

@@ -9,6 +9,7 @@
 //        resume = { scannedPages, boards } saved from an earlier session, to carry on from
 //      { type: 'focus', page, urgent }  urgent = someone is waiting on this page
 //      { type: 'stop' }                 abandon the current book
+//      { type: 'forget', book }         the book was removed: drop its saved work
 //      { type: 'watch', on }            whether the book is open in the reader
 // out: { type: 'progress', book, scanned, total, found, percent, checking?, loading? }
 //        percent covers the whole job: finding the diagrams on every page, then
@@ -47,6 +48,7 @@ async function boot() {
     [vendor + 'pdf2fen/pdf2fen.py', 'pdf2fen.py'],
     [vendor + 'pdf2fen/DejaVuSans.ttf', 'DejaVuSans.ttf'],
     [new URL('../py/bookscan.py', import.meta.url).href, 'bookscan.py'],
+    [new URL('../py/faster.py', import.meta.url).href, 'faster.py'],
   ]) {
     const res = await fetch(src);
     if (!res.ok) throw new Error(`could not load ${dst}`);
@@ -87,7 +89,30 @@ function recognise(final) {
   savedAt = Date.now();
 }
 
-const READING = 60, CUTTING = 25, COMPARING = 14;    // rough share of the time, in %
+// Work done during the final check, so that closing the app doesn't lose it. It
+// can always be done again, so unlike the library it may live in the browser's
+// own database; any problem there only costs time.
+const WORK = 'v1';              // change when the saved form or pdf2fen's cutting out changes
+let workDb = null;
+function work(mode, f) {
+  workDb ??= new Promise((resolve, reject) => {
+    const r = indexedDB.open('scan-work', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('pieces');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  return workDb.then((d) => new Promise((resolve, reject) => {
+    const t = d.transaction('pieces', mode);
+    const r = f(t.objectStore('pieces'));
+    t.oncomplete = () => resolve(r?.result);
+    t.onerror = t.onabort = () => reject(t.error);
+  })).catch((e) => { console.warn('scan work', e); });
+}
+const loadWork = (c) => work('readonly', (s) => s.get([bookId, WORK, c]));
+const saveWork = (c, data) => work('readwrite', (s) => s.put(data, [bookId, WORK, c]));
+const dropWork = (id) => work('readwrite', (s) => s.delete(IDBKeyRange.bound([id], [id, []])));
+
+const READING = 78, CUTTING = 17, COMPARING = 4;    // rough share of the time, in %
 const progress = (extra = {}) => post({ type: 'progress', scanned: scanned.length, total, found,
   percent: Math.floor(READING * scanned.length / total), ...extra });
 
@@ -97,17 +122,32 @@ async function finish() {
   running = true;
   post({ type: 'checkpoint', scannedPages: scanned.slice(), boards: geoms.slice() });
   const bs = py.globals.get('bookscan');
-  bs.prepare(0);
-  for (let done = 0; done < found;) {
-    const now = bs.prepare(8);
-    if (now === done) break;
-    done = now;
-    progress({ checking: true, percent: Math.floor(READING + CUTTING * done / found) });
+  const chunks = bs.chunks();
+  let done = 0;
+  const step = async (n) => {
+    done += n;
+    progress({ checking: true, percent: Math.floor(READING + CUTTING * done / Math.max(1, found)) });
     await yieldToMessages();
+    return myGen === gen;
+  };
+  for (let c = 0; c < chunks; c++) {
+    const size = bs.chunk_boards(c);
+    const saved = await loadWork(c);
+    if (myGen !== gen) return;
+    if (saved && bs.load_chunk(c, saved)) { if (!await step(size)) return; continue; }
+    for (let i = 0; i < size; i += 8) {
+      bs.prepare(c, i, 8);
+      if (!await step(Math.min(8, size - i))) return;
+    }
+    const data = bs.save_chunk(c);
+    const bytes = data.toJs();
+    data.destroy();
+    await saveWork(c, bytes);
     if (myGen !== gen) return;
   }
   bs.on_compare = (f) => progress({ checking: true, percent: Math.floor(READING + CUTTING + COMPARING * f) });
   try { recognise(true); } finally { bs.on_compare = null; }
+  dropWork(bookId);
   running = false;
 }
 
@@ -160,6 +200,7 @@ self.onmessage = async (e) => {
       }
       return;
     }
+    if (m.type === 'forget') { dropWork(m.book); return; }
     if (m.type === 'watch') { watched = !!m.on; return; }
     if (m.type === 'stop') { gen++; todo = null; running = false; return; }
     if (m.type === 'open') {

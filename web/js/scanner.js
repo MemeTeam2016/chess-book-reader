@@ -63,9 +63,11 @@ export class Scanner {
     this.queue = this.queue.filter((x) => x !== id);
     this.progress.delete(id);
     this.errors.delete(id);
-    if (this.current === id) {
+    const wasReading = this.current === id;
+    if (wasReading) this.worker?.postMessage({ type: 'stop' });
+    this.worker?.postMessage({ type: 'forget', book: id });
+    if (wasReading) {
       this.current = null;
-      this.worker?.postMessage({ type: 'stop' });
       this.next();
     }
   }
